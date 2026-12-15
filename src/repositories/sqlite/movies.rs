@@ -20,7 +20,7 @@ impl SqliteMovieRepository {
 impl MovieRepository for SqliteMovieRepository {
     async fn list(&self) -> Result<Vec<Movie>, RepositoryError> {
         let rows = sqlx::query_as::<_, MovieRow>(
-            "SELECT id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, genres, monitored, minimum_availability, has_file, path, quality_profile_id, added, created_at, updated_at FROM movies ORDER BY sort_title COLLATE NOCASE, title COLLATE NOCASE",
+            "SELECT id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, imdb_id, genres, monitored, minimum_availability, has_file, path, root_folder_path, quality_profile_id, added, created_at, updated_at FROM movies ORDER BY sort_title COLLATE NOCASE, title COLLATE NOCASE",
         )
         .fetch_all(&self.pool)
         .await
@@ -31,9 +31,21 @@ impl MovieRepository for SqliteMovieRepository {
 
     async fn get(&self, id: i64) -> Result<Option<Movie>, RepositoryError> {
         let row = sqlx::query_as::<_, MovieRow>(
-            "SELECT id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, genres, monitored, minimum_availability, has_file, path, quality_profile_id, added, created_at, updated_at FROM movies WHERE id = ?",
+            "SELECT id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, imdb_id, genres, monitored, minimum_availability, has_file, path, root_folder_path, quality_profile_id, added, created_at, updated_at FROM movies WHERE id = ?",
         )
         .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+
+        Ok(row.map(Movie::from))
+    }
+
+    async fn get_by_tmdb_id(&self, tmdb_id: i64) -> Result<Option<Movie>, RepositoryError> {
+        let row = sqlx::query_as::<_, MovieRow>(
+            "SELECT id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, imdb_id, genres, monitored, minimum_availability, has_file, path, root_folder_path, quality_profile_id, added, created_at, updated_at FROM movies WHERE tmdb_id = ?",
+        )
+        .bind(tmdb_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(map_sqlx)?;
@@ -44,9 +56,9 @@ impl MovieRepository for SqliteMovieRepository {
     async fn create(&self, movie: NewMovie) -> Result<Movie, RepositoryError> {
         let genres = serde_json::to_string(&movie.genres).unwrap_or_else(|_| "[]".to_string());
         let row = sqlx::query_as::<_, MovieRow>(
-            "INSERT INTO movies (tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, genres, monitored, minimum_availability, quality_profile_id, added, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             RETURNING id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, genres, monitored, minimum_availability, has_file, path, quality_profile_id, added, created_at, updated_at",
+            "INSERT INTO movies (tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, imdb_id, genres, monitored, minimum_availability, path, root_folder_path, quality_profile_id, added, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             RETURNING id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, imdb_id, genres, monitored, minimum_availability, has_file, path, root_folder_path, quality_profile_id, added, created_at, updated_at",
         )
         .bind(movie.tmdb_id)
         .bind(movie.title)
@@ -56,9 +68,12 @@ impl MovieRepository for SqliteMovieRepository {
         .bind(movie.overview)
         .bind(movie.studio)
         .bind(movie.runtime)
+        .bind(movie.imdb_id)
         .bind(genres)
         .bind(movie.monitored)
         .bind(movie.minimum_availability)
+        .bind(movie.path)
+        .bind(movie.root_folder_path)
         .bind(movie.quality_profile_id)
         .bind(movie.added)
         .bind(movie.created_at)
@@ -78,9 +93,9 @@ impl MovieRepository for SqliteMovieRepository {
         let genres = serde_json::to_string(&changes.genres).unwrap_or_else(|_| "[]".to_string());
         let row = sqlx::query_as::<_, MovieRow>(
             "UPDATE movies
-             SET title = ?, original_title = ?, sort_title = ?, year = ?, overview = ?, studio = ?, runtime = ?, genres = ?, monitored = ?, minimum_availability = ?, quality_profile_id = ?, updated_at = ?
+             SET title = ?, original_title = ?, sort_title = ?, year = ?, overview = ?, studio = ?, runtime = ?, imdb_id = ?, genres = ?, monitored = ?, minimum_availability = ?, path = ?, root_folder_path = ?, quality_profile_id = ?, updated_at = ?
              WHERE id = ?
-             RETURNING id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, genres, monitored, minimum_availability, has_file, path, quality_profile_id, added, created_at, updated_at",
+             RETURNING id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, imdb_id, genres, monitored, minimum_availability, has_file, path, root_folder_path, quality_profile_id, added, created_at, updated_at",
         )
         .bind(changes.title)
         .bind(changes.original_title)
@@ -89,9 +104,12 @@ impl MovieRepository for SqliteMovieRepository {
         .bind(changes.overview)
         .bind(changes.studio)
         .bind(changes.runtime)
+        .bind(changes.imdb_id)
         .bind(genres)
         .bind(changes.monitored)
         .bind(changes.minimum_availability)
+        .bind(changes.path)
+        .bind(changes.root_folder_path)
         .bind(changes.quality_profile_id)
         .bind(changes.updated_at)
         .bind(id)

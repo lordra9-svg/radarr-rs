@@ -1,6 +1,6 @@
 pub mod auth;
 pub mod dto;
-pub mod metadata;
+pub mod movie_resource;
 pub mod movies;
 pub mod queue;
 pub mod system;
@@ -22,15 +22,12 @@ pub fn protected_router() -> Router<AppState> {
     Router::new()
         .route("/auth/me", get(auth::me))
         .route("/system/status", get(system::status))
-        .route("/system/health", get(system::health))
         .route("/movie", get(movies::list).post(movies::create))
+        .route("/movie/lookup", get(movies::lookup))
+        .route("/movie/lookup/tmdb", get(movies::lookup_tmdb))
         .route(
             "/movie/{id}",
             get(movies::get).put(movies::update).delete(movies::delete),
         )
-        .route("/metadata/search", get(metadata::search))
-        .route("/metadata/status", get(metadata::status))
-        .route("/metadata/movie/{tmdb_id}", get(metadata::movie))
         .route("/queue", get(queue::list))
-        .route("/queue/{id}", get(queue::get).post(queue::reject))
 }

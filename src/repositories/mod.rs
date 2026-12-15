@@ -24,9 +24,12 @@ pub struct NewMovie {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub imdb_id: Option<String>,
     pub genres: Vec<String>,
     pub monitored: bool,
     pub minimum_availability: String,
+    pub path: Option<String>,
+    pub root_folder_path: Option<String>,
     pub quality_profile_id: i64,
     pub added: String,
     pub created_at: String,
@@ -41,9 +44,12 @@ pub struct MovieChanges {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub imdb_id: Option<String>,
     pub genres: Vec<String>,
     pub monitored: bool,
     pub minimum_availability: String,
+    pub path: Option<String>,
+    pub root_folder_path: Option<String>,
     pub quality_profile_id: i64,
     pub updated_at: String,
 }
@@ -52,6 +58,7 @@ pub struct MovieChanges {
 pub trait MovieRepository: Send + Sync {
     async fn list(&self) -> Result<Vec<Movie>, RepositoryError>;
     async fn get(&self, id: i64) -> Result<Option<Movie>, RepositoryError>;
+    async fn get_by_tmdb_id(&self, tmdb_id: i64) -> Result<Option<Movie>, RepositoryError>;
     async fn create(&self, movie: NewMovie) -> Result<Movie, RepositoryError>;
     async fn update(
         &self,

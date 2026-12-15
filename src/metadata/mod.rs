@@ -31,6 +31,7 @@ pub struct MetadataMovie {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub imdb_id: Option<String>,
     pub genres: Vec<String>,
 }
 

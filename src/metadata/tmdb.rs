@@ -156,6 +156,7 @@ fn parse_movie_details(details: MovieDetails) -> MetadataMovie {
             .next()
             .map(|company| company.name),
         runtime: details.runtime.filter(|runtime| *runtime > 0),
+        imdb_id: details.imdb_id,
         genres: details.genres.into_iter().map(|genre| genre.name).collect(),
     }
 }
@@ -196,6 +197,8 @@ struct MovieDetails {
     overview: Option<String>,
     #[serde(default)]
     runtime: Option<i32>,
+    #[serde(default)]
+    imdb_id: Option<String>,
     #[serde(default)]
     genres: Vec<Genre>,
     #[serde(default)]
@@ -259,6 +262,7 @@ mod tests {
                 "release_date": "1999-03-30",
                 "overview": "A hacker learns the truth.",
                 "runtime": 136,
+                "imdb_id": "tt0133093",
                 "genres": [{"id": 28, "name": "Action"}, {"id": 878, "name": "Science Fiction"}],
                 "production_companies": [{"name": "Warner Bros."}, {"name": "Village Roadshow"}]
             }"#,
@@ -271,6 +275,7 @@ mod tests {
         assert_eq!(movie.year, Some(1999));
         assert_eq!(movie.studio.as_deref(), Some("Warner Bros."));
         assert_eq!(movie.runtime, Some(136));
+        assert_eq!(movie.imdb_id.as_deref(), Some("tt0133093"));
         assert_eq!(movie.genres, vec!["Action", "Science Fiction"]);
     }
 

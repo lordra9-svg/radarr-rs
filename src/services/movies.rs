@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use super::ServiceError;
+use super::ValidationError;
 use super::now_rfc3339;
 use crate::models::Movie;
 use crate::repositories::{MovieChanges, MovieRepository, NewMovie};
 
 pub const DEFAULT_MINIMUM_AVAILABILITY: &str = "released";
-const MINIMUM_AVAILABILITIES: &[&str] = &["announced", "inCinemas", "released", "preDB"];
+const MINIMUM_AVAILABILITIES: &[&str] = &["tba", "announced", "inCinemas", "released"];
 
 pub struct CreateMovieInput {
     pub tmdb_id: i64,
@@ -16,9 +17,12 @@ pub struct CreateMovieInput {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub imdb_id: Option<String>,
     pub genres: Option<Vec<String>>,
     pub monitored: Option<bool>,
     pub minimum_availability: Option<String>,
+    pub path: Option<String>,
+    pub root_folder_path: Option<String>,
     pub quality_profile_id: Option<i64>,
 }
 
@@ -29,9 +33,12 @@ pub struct UpdateMovieInput {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub imdb_id: Option<String>,
     pub genres: Option<Vec<String>>,
     pub monitored: Option<bool>,
     pub minimum_availability: Option<String>,
+    pub path: Option<String>,
+    pub root_folder_path: Option<String>,
     pub quality_profile_id: Option<i64>,
 }
 
@@ -44,7 +51,16 @@ impl MovieService {
         Self { repository }
     }
 
-    pub async fn list(&self) -> Result<Vec<Movie>, ServiceError> {
+    pub async fn list(&self, tmdb_id: Option<i64>) -> Result<Vec<Movie>, ServiceError> {
+        if let Some(tmdb_id) = tmdb_id {
+            return Ok(self
+                .repository
+                .get_by_tmdb_id(tmdb_id)
+                .await?
+                .into_iter()
+                .collect());
+        }
+
         Ok(self.repository.list().await?)
     }
 
@@ -56,26 +72,59 @@ impl MovieService {
     }
 
     pub async fn create(&self, input: CreateMovieInput) -> Result<Movie, ServiceError> {
+        let mut errors = Vec::new();
+
         if input.tmdb_id <= 0 {
-            return Err(ServiceError::BadRequest(
-                "tmdbId must be greater than 0".to_string(),
-            ));
+            errors.push(
+                ValidationError::new("tmdbId", "TmdbId must be greater than 0")
+                    .with_attempted(input.tmdb_id),
+            );
+        } else if self
+            .repository
+            .get_by_tmdb_id(input.tmdb_id)
+            .await?
+            .is_some()
+        {
+            errors.push(
+                ValidationError::new("tmdbId", "This movie has already been added to Radarr")
+                    .with_attempted(input.tmdb_id),
+            );
         }
 
         let title = input.title.trim();
 
         if title.is_empty() {
-            return Err(ServiceError::BadRequest("title is required".to_string()));
+            errors.push(ValidationError::new("title", "Title is required"));
         }
 
-        let minimum_availability = validate_minimum_availability(
+        let minimum_availability = match validate_minimum_availability(
             input
                 .minimum_availability
                 .as_deref()
                 .unwrap_or(DEFAULT_MINIMUM_AVAILABILITY),
-        )?;
-        let quality_profile_id =
-            validate_quality_profile_id(input.quality_profile_id.unwrap_or(1))?;
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                errors.push(error);
+                DEFAULT_MINIMUM_AVAILABILITY.to_string()
+            }
+        };
+        let quality_profile_id = input.quality_profile_id.unwrap_or(1);
+
+        if quality_profile_id <= 0 {
+            errors.push(
+                ValidationError::new(
+                    "qualityProfileId",
+                    "QualityProfileId must be greater than 0",
+                )
+                .with_attempted(quality_profile_id),
+            );
+        }
+
+        if !errors.is_empty() {
+            return Err(ServiceError::Validation(errors));
+        }
+
         let now = now_rfc3339();
         let movie = NewMovie {
             tmdb_id: input.tmdb_id,
@@ -86,9 +135,12 @@ impl MovieService {
             overview: input.overview,
             studio: input.studio,
             runtime: input.runtime,
+            imdb_id: input.imdb_id,
             genres: input.genres.unwrap_or_default(),
             monitored: input.monitored.unwrap_or(true),
             minimum_availability,
+            path: input.path,
+            root_folder_path: input.root_folder_path,
             quality_profile_id,
             added: now.clone(),
             created_at: now.clone(),
@@ -102,22 +154,42 @@ impl MovieService {
         let existing = self.get(id).await?;
         let title = input.title.unwrap_or(existing.title);
         let title = title.trim();
+        let mut errors = Vec::new();
 
         if title.is_empty() {
-            return Err(ServiceError::BadRequest("title is required".to_string()));
+            errors.push(ValidationError::new("title", "Title is required"));
         }
 
-        let minimum_availability = validate_minimum_availability(
+        let minimum_availability = match validate_minimum_availability(
             input
                 .minimum_availability
                 .as_deref()
                 .unwrap_or(&existing.minimum_availability),
-        )?;
-        let quality_profile_id = validate_quality_profile_id(
-            input
-                .quality_profile_id
-                .unwrap_or(existing.quality_profile_id),
-        )?;
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                errors.push(error);
+                existing.minimum_availability.clone()
+            }
+        };
+        let quality_profile_id = input
+            .quality_profile_id
+            .unwrap_or(existing.quality_profile_id);
+
+        if quality_profile_id <= 0 {
+            errors.push(
+                ValidationError::new(
+                    "qualityProfileId",
+                    "QualityProfileId must be greater than 0",
+                )
+                .with_attempted(quality_profile_id),
+            );
+        }
+
+        if !errors.is_empty() {
+            return Err(ServiceError::Validation(errors));
+        }
+
         let changes = MovieChanges {
             title: title.to_string(),
             original_title: input.original_title.or(existing.original_title),
@@ -126,9 +198,12 @@ impl MovieService {
             overview: input.overview.or(existing.overview),
             studio: input.studio.or(existing.studio),
             runtime: input.runtime.or(existing.runtime),
+            imdb_id: input.imdb_id.or(existing.imdb_id),
             genres: input.genres.unwrap_or(existing.genres),
             monitored: input.monitored.unwrap_or(existing.monitored),
             minimum_availability,
+            path: input.path.or(existing.path),
+            root_folder_path: input.root_folder_path.or(existing.root_folder_path),
             quality_profile_id,
             updated_at: now_rfc3339(),
         };
@@ -148,27 +223,23 @@ impl MovieService {
     }
 }
 
-fn validate_minimum_availability(value: &str) -> Result<String, ServiceError> {
+fn validate_minimum_availability(value: &str) -> Result<String, ValidationError> {
     let value = value.trim();
+    let Some(canonical) = MINIMUM_AVAILABILITIES
+        .iter()
+        .find(|candidate| candidate.eq_ignore_ascii_case(value))
+    else {
+        return Err(ValidationError::new(
+            "minimumAvailability",
+            format!(
+                "MinimumAvailability must be one of {}",
+                MINIMUM_AVAILABILITIES.join(", ")
+            ),
+        )
+        .with_attempted(value));
+    };
 
-    if !MINIMUM_AVAILABILITIES.contains(&value) {
-        return Err(ServiceError::BadRequest(format!(
-            "minimumAvailability must be one of {}",
-            MINIMUM_AVAILABILITIES.join(", ")
-        )));
-    }
-
-    Ok(value.to_string())
-}
-
-fn validate_quality_profile_id(value: i64) -> Result<i64, ServiceError> {
-    if value <= 0 {
-        return Err(ServiceError::BadRequest(
-            "qualityProfileId must be greater than 0".to_string(),
-        ));
-    }
-
-    Ok(value)
+    Ok((*canonical).to_string())
 }
 
 pub(crate) fn sort_title(title: &str) -> String {
@@ -181,6 +252,14 @@ pub(crate) fn sort_title(title: &str) -> String {
     }
 
     lower
+}
+
+pub(crate) fn clean_title(title: &str) -> String {
+    title
+        .chars()
+        .filter(|character| character.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 #[cfg(test)]
@@ -215,6 +294,16 @@ mod tests {
                 .cloned())
         }
 
+        async fn get_by_tmdb_id(&self, tmdb_id: i64) -> Result<Option<Movie>, RepositoryError> {
+            Ok(self
+                .movies
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|movie| movie.tmdb_id == tmdb_id)
+                .cloned())
+        }
+
         async fn create(&self, movie: NewMovie) -> Result<Movie, RepositoryError> {
             let mut movies = self.movies.lock().unwrap();
 
@@ -236,11 +325,13 @@ mod tests {
                 overview: movie.overview,
                 studio: movie.studio,
                 runtime: movie.runtime,
+                imdb_id: movie.imdb_id,
                 genres: movie.genres,
                 monitored: movie.monitored,
                 minimum_availability: movie.minimum_availability,
                 has_file: false,
-                path: None,
+                path: movie.path,
+                root_folder_path: movie.root_folder_path,
                 quality_profile_id: movie.quality_profile_id,
                 added: movie.added,
                 created_at: movie.created_at,
@@ -268,9 +359,12 @@ mod tests {
             movie.overview = changes.overview;
             movie.studio = changes.studio;
             movie.runtime = changes.runtime;
+            movie.imdb_id = changes.imdb_id;
             movie.genres = changes.genres;
             movie.monitored = changes.monitored;
             movie.minimum_availability = changes.minimum_availability;
+            movie.path = changes.path;
+            movie.root_folder_path = changes.root_folder_path;
             movie.quality_profile_id = changes.quality_profile_id;
             movie.updated_at = changes.updated_at;
 
@@ -289,38 +383,8 @@ mod tests {
         MovieService::new(Arc::new(FakeMovieRepository::default()))
     }
 
-    #[tokio::test]
-    async fn create_applies_domain_rules_without_a_database() {
-        let service = service();
-
-        let movie = service
-            .create(CreateMovieInput {
-                tmdb_id: 603,
-                title: "  The Matrix  ".to_string(),
-                original_title: None,
-                year: Some(1999),
-                overview: None,
-                studio: None,
-                runtime: Some(136),
-                genres: Some(vec!["Action".to_string()]),
-                monitored: None,
-                minimum_availability: None,
-                quality_profile_id: None,
-            })
-            .await
-            .unwrap();
-
-        assert_eq!(movie.title, "The Matrix");
-        assert_eq!(movie.sort_title, "matrix");
-        assert!(movie.monitored);
-        assert_eq!(movie.minimum_availability, "released");
-        assert_eq!(movie.quality_profile_id, 1);
-    }
-
-    #[tokio::test]
-    async fn create_rejects_invalid_values() {
-        let service = service();
-        let base = |tmdb_id, title: &str| CreateMovieInput {
+    fn create_input(tmdb_id: i64, title: &str) -> CreateMovieInput {
+        CreateMovieInput {
             tmdb_id,
             title: title.to_string(),
             original_title: None,
@@ -328,44 +392,65 @@ mod tests {
             overview: None,
             studio: None,
             runtime: None,
+            imdb_id: None,
             genres: None,
             monitored: None,
             minimum_availability: None,
+            path: None,
+            root_folder_path: None,
             quality_profile_id: None,
-        };
-
-        assert!(matches!(
-            service.create(base(0, "No Id")).await,
-            Err(ServiceError::BadRequest(_))
-        ));
-        assert!(matches!(
-            service.create(base(1, "   ")).await,
-            Err(ServiceError::BadRequest(_))
-        ));
+        }
     }
 
     #[tokio::test]
-    async fn duplicate_tmdb_id_conflicts() {
+    async fn create_applies_domain_rules_without_a_database() {
         let service = service();
-        let input = || CreateMovieInput {
-            tmdb_id: 603,
-            title: "The Matrix".to_string(),
-            original_title: None,
-            year: None,
-            overview: None,
-            studio: None,
-            runtime: None,
-            genres: None,
-            monitored: None,
-            minimum_availability: None,
-            quality_profile_id: None,
-        };
+        let mut input = create_input(603, "  The Matrix  ");
+        input.year = Some(1999);
+        input.runtime = Some(136);
+        input.genres = Some(vec!["Action".to_string()]);
 
-        service.create(input()).await.unwrap();
-        assert!(matches!(
-            service.create(input()).await,
-            Err(ServiceError::Conflict(_))
-        ));
+        let movie = service.create(input).await.unwrap();
+
+        assert_eq!(movie.title, "The Matrix");
+        assert_eq!(movie.sort_title, "matrix");
+        assert_eq!(clean_title(&movie.title), "thematrix");
+        assert!(movie.monitored);
+        assert_eq!(movie.minimum_availability, "released");
+        assert_eq!(movie.quality_profile_id, 1);
+    }
+
+    #[tokio::test]
+    async fn create_returns_radarr_style_validation_errors() {
+        let service = service();
+        let error = service.create(create_input(0, "   ")).await.unwrap_err();
+
+        match error {
+            ServiceError::Validation(errors) => {
+                let properties: Vec<_> = errors
+                    .iter()
+                    .map(|error| error.property_name.as_str())
+                    .collect();
+                assert!(properties.contains(&"tmdbId"));
+                assert!(properties.contains(&"title"));
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn duplicate_tmdb_id_is_a_validation_error() {
+        let service = service();
+        service
+            .create(create_input(603, "The Matrix"))
+            .await
+            .unwrap();
+        let error = service
+            .create(create_input(603, "The Matrix"))
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, ServiceError::Validation(_)));
     }
 
     #[tokio::test]
@@ -373,17 +458,12 @@ mod tests {
         let service = service();
         let created = service
             .create(CreateMovieInput {
-                tmdb_id: 603,
-                title: "The Matrix".to_string(),
                 original_title: Some("The Matrix".to_string()),
                 year: Some(1999),
                 overview: Some("A hacker learns the truth.".to_string()),
-                studio: None,
                 runtime: Some(136),
-                genres: None,
                 monitored: Some(true),
-                minimum_availability: None,
-                quality_profile_id: None,
+                ..create_input(603, "The Matrix")
             })
             .await
             .unwrap();
@@ -398,9 +478,12 @@ mod tests {
                     overview: None,
                     studio: None,
                     runtime: None,
+                    imdb_id: None,
                     genres: Some(vec!["Action".to_string()]),
                     monitored: Some(false),
                     minimum_availability: Some("inCinemas".to_string()),
+                    path: Some("/movies/The Matrix Reloaded (2003)".to_string()),
+                    root_folder_path: Some("/movies".to_string()),
                     quality_profile_id: None,
                 },
             )
@@ -418,5 +501,9 @@ mod tests {
         assert_eq!(updated.genres, vec!["Action"]);
         assert!(!updated.monitored);
         assert_eq!(updated.minimum_availability, "inCinemas");
+        assert_eq!(
+            updated.path.as_deref(),
+            Some("/movies/The Matrix Reloaded (2003)")
+        );
     }
 }
