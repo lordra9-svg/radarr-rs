@@ -1,0 +1,28 @@
+use std::sync::Arc;
+
+use sqlx::SqlitePool;
+use time::OffsetDateTime;
+
+use crate::metadata::MetadataProvider;
+use crate::repositories::MovieRepository;
+use crate::repositories::auth::AuthRepository;
+use crate::repositories::sqlite::{SqliteAuthRepository, SqliteMovieRepository};
+use crate::services::{AuthService, MetadataService, MovieService};
+use crate::state::AppState;
+
+pub fn sqlite_state(
+    pool: SqlitePool,
+    metadata: Arc<dyn MetadataProvider>,
+    api_key: Option<String>,
+    secure_cookies: bool,
+) -> AppState {
+    let movie_repository: Arc<dyn MovieRepository> =
+        Arc::new(SqliteMovieRepository::new(pool.clone()));
+    let auth_repository: Arc<dyn AuthRepository> = Arc::new(SqliteAuthRepository::new(pool));
+
+    let movies = Arc::new(MovieService::new(movie_repository));
+    let metadata = Arc::new(MetadataService::new(metadata));
+    let auth = Arc::new(AuthService::new(auth_repository, api_key, secure_cookies));
+
+    AppState::new(movies, metadata, auth, OffsetDateTime::now_utc())
+}

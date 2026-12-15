@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS movies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tmdb_id INTEGER NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    original_title TEXT,
+    sort_title TEXT NOT NULL,
+    year INTEGER,
+    overview TEXT,
+    studio TEXT,
+    runtime INTEGER,
+    genres TEXT NOT NULL DEFAULT '[]',
+    monitored INTEGER NOT NULL DEFAULT 1 CHECK (monitored IN (0, 1)),
+    minimum_availability TEXT NOT NULL DEFAULT 'released',
+    has_file INTEGER NOT NULL DEFAULT 0 CHECK (has_file IN (0, 1)),
+    path TEXT,
+    quality_profile_id INTEGER NOT NULL DEFAULT 1,
+    added TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
