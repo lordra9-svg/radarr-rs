@@ -90,7 +90,7 @@ impl MovieResource {
             movie_file_id: 0,
             monitored: movie.monitored,
             minimum_availability: movie.minimum_availability.clone(),
-            is_available: movie.minimum_availability == "released",
+            is_available: meets_minimum_availability(&movie.minimum_availability),
             folder_name: Some(folder.clone()),
             runtime: movie.runtime.unwrap_or(0),
             clean_title: clean_title(&movie.title),
@@ -131,7 +131,7 @@ impl MovieResource {
             movie_file_id: 0,
             monitored: true,
             minimum_availability: "released".to_string(),
-            is_available: false,
+            is_available: meets_minimum_availability("released"),
             folder_name: Some(folder.clone()),
             runtime: 0,
             clean_title: clean_title(&result.title),
@@ -190,6 +190,20 @@ impl MovieResource {
             statistics: None,
         }
     }
+}
+
+fn meets_minimum_availability(minimum_availability: &str) -> bool {
+    fn rank(value: &str) -> u8 {
+        match value {
+            "tba" => 0,
+            "announced" => 1,
+            "inCinemas" => 2,
+            "released" => 3,
+            _ => 0,
+        }
+    }
+
+    rank("released") >= rank(minimum_availability)
 }
 
 fn folder_name(title: &str, year: Option<i32>) -> String {

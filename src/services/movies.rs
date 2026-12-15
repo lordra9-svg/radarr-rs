@@ -4,7 +4,7 @@ use super::ServiceError;
 use super::ValidationError;
 use super::now_rfc3339;
 use crate::models::Movie;
-use crate::repositories::{MovieChanges, MovieRepository, NewMovie};
+use crate::repositories::{MovieChanges, MovieRepository, NewMovie, RepositoryError};
 
 pub const DEFAULT_MINIMUM_AVAILABILITY: &str = "released";
 const MINIMUM_AVAILABILITIES: &[&str] = &["tba", "announced", "inCinemas", "released"];
@@ -125,9 +125,10 @@ impl MovieService {
             return Err(ServiceError::Validation(errors));
         }
 
+        let tmdb_id = input.tmdb_id;
         let now = now_rfc3339();
         let movie = NewMovie {
-            tmdb_id: input.tmdb_id,
+            tmdb_id,
             title: title.to_string(),
             original_title: input.original_title,
             sort_title: sort_title(title),
@@ -147,7 +148,14 @@ impl MovieService {
             updated_at: now,
         };
 
-        Ok(self.repository.create(movie).await?)
+        match self.repository.create(movie).await {
+            Ok(movie) => Ok(movie),
+            Err(RepositoryError::Conflict) => Err(ServiceError::Validation(vec![
+                ValidationError::new("tmdbId", "This movie has already been added to Radarr")
+                    .with_attempted(tmdb_id),
+            ])),
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub async fn update(&self, id: i64, input: UpdateMovieInput) -> Result<Movie, ServiceError> {
@@ -265,7 +273,7 @@ pub(crate) fn clean_title(title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
     use async_trait::async_trait;
 
@@ -276,6 +284,7 @@ mod tests {
     struct FakeMovieRepository {
         movies: Mutex<Vec<Movie>>,
         next_id: AtomicI64,
+        conflict_on_create: AtomicBool,
     }
 
     #[async_trait]
@@ -307,9 +316,10 @@ mod tests {
         async fn create(&self, movie: NewMovie) -> Result<Movie, RepositoryError> {
             let mut movies = self.movies.lock().unwrap();
 
-            if movies
-                .iter()
-                .any(|existing| existing.tmdb_id == movie.tmdb_id)
+            if self.conflict_on_create.load(Ordering::SeqCst)
+                || movies
+                    .iter()
+                    .any(|existing| existing.tmdb_id == movie.tmdb_id)
             {
                 return Err(RepositoryError::Conflict);
             }
@@ -433,6 +443,29 @@ mod tests {
                     .collect();
                 assert!(properties.contains(&"tmdbId"));
                 assert!(properties.contains(&"title"));
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn insert_time_conflict_maps_to_validation_error() {
+        let repository = Arc::new(FakeMovieRepository::default());
+        repository.conflict_on_create.store(true, Ordering::SeqCst);
+        let service = MovieService::new(repository);
+
+        let error = service
+            .create(create_input(603, "The Matrix"))
+            .await
+            .unwrap_err();
+
+        match error {
+            ServiceError::Validation(errors) => {
+                assert_eq!(errors[0].property_name, "tmdbId");
+                assert_eq!(
+                    errors[0].error_message,
+                    "This movie has already been added to Radarr"
+                );
             }
             other => panic!("expected validation error, got {other:?}"),
         }

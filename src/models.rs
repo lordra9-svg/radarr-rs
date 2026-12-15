@@ -39,7 +39,7 @@ pub struct SystemResource {
     pub startup_path: String,
     pub app_data: String,
     pub os_name: &'static str,
-    pub os_version: &'static str,
+    pub os_version: String,
     pub is_net_core: bool,
     pub is_linux: bool,
     pub is_osx: bool,

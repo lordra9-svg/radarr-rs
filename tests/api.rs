@@ -147,6 +147,7 @@ async fn movie_crud_uses_radarr_v3_shapes() {
     assert_eq!(movie["status"], "released");
     assert_eq!(movie["monitored"], true);
     assert_eq!(movie["hasFile"], false);
+    assert_eq!(movie["isAvailable"], true);
     assert_eq!(movie["movieFileId"], 0);
     assert_eq!(movie["qualityProfileId"], 1);
     assert_eq!(movie["statistics"]["movieFileCount"], 0);
