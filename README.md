@@ -116,7 +116,7 @@ curl -X POST http://localhost:7878/api/v3/movie \
 
 Radarr v3 adds migration `0003` (`imdb_id`, `root_folder_path`, and `release_date` on movies, all nullable). The server binds its listener before connecting to and migrating SQLite, so a port-bind failure cannot leave the database upgraded and unserved. The database backup is still recommended before upgrading.
 
-SQLx records applied migrations in `_sqlx_migrations`. Once `0003` is applied, an older binary that only embeds migrations `0001` and `0002` rejects the database at startup. To restore the earlier binary, stop the server, restore a verified pre-upgrade backup of the SQLite database, and start the earlier binary; preserving writes made after the upgrade requires restoring them separately. Restarting the updated binary preserves the upgraded database.
+SQLx records applied migrations in `_sqlx_migrations`. Once `0003` is applied, an older binary that only embeds migrations `0001` and `0002` rejects the database at startup. To restore the earlier binary, stop the server, restore a verified pre-upgrade backup of the SQLite database, and start the earlier binary; preserving writes made after the upgrade requires restoring them separately. Because the snapshot can also restore sessions that were logged out after the backup, invalidate sessions before starting the earlier binary, for example by running `DELETE FROM sessions;` against the restored database. Restarting the updated binary preserves the upgraded database.
 
 ## Static musl build
 
