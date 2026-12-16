@@ -7,7 +7,7 @@ use crate::models::Movie;
 use crate::repositories::{MovieChanges, MovieRepository, NewMovie, RepositoryError};
 
 pub const DEFAULT_MINIMUM_AVAILABILITY: &str = "released";
-const MINIMUM_AVAILABILITIES: &[&str] = &["tba", "announced", "inCinemas", "released"];
+const MINIMUM_AVAILABILITIES: &[&str] = &["tba", "announced", "inCinemas", "released", "preDB"];
 
 pub struct CreateMovieInput {
     pub tmdb_id: i64,
@@ -314,7 +314,14 @@ pub(crate) fn parse_release_date(value: &str) -> Option<time::Date> {
     let value = value.trim();
     let bytes = value.as_bytes();
 
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes
+            .iter()
+            .enumerate()
+            .any(|(index, byte)| index != 4 && index != 7 && !byte.is_ascii_digit())
+    {
         return None;
     }
 
@@ -518,6 +525,14 @@ mod tests {
             root_folder_path: None,
             quality_profile_id: None,
         }
+    }
+
+    #[test]
+    fn release_dates_require_ascii_digits() {
+        assert!(parse_release_date("2024-01-01").is_some());
+        assert!(parse_release_date("2024-01-+1").is_none());
+        assert!(parse_release_date("2024-1-01").is_none());
+        assert!(parse_release_date("0").is_none());
     }
 
     #[tokio::test]

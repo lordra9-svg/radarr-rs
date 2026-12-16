@@ -72,7 +72,7 @@ pub struct MovieResource {
 impl MovieResource {
     pub fn from_movie(movie: &Movie) -> Self {
         let folder = folder_name(&movie.title, movie.year);
-        let minimum_availability = display_minimum_availability(&movie.minimum_availability);
+        let minimum_availability = movie.minimum_availability.clone();
         let status = release_status(movie.release_date.as_deref());
         let is_available = meets_minimum_availability(status, &minimum_availability);
 
@@ -206,14 +206,6 @@ impl MovieResource {
     }
 }
 
-fn display_minimum_availability(value: &str) -> String {
-    if value.eq_ignore_ascii_case("preDB") {
-        "released".to_string()
-    } else {
-        value.to_string()
-    }
-}
-
 fn release_status(release_date: Option<&str>) -> &'static str {
     let Some(release_date) = release_date.and_then(parse_release_date) else {
         return "tba";
@@ -234,7 +226,7 @@ fn meets_minimum_availability(status: &str, minimum_availability: &str) -> bool 
             "tba" => 0,
             "announced" => 1,
             "inCinemas" => 2,
-            "released" => 3,
+            "released" | "preDB" => 3,
             _ => 0,
         }
     }
