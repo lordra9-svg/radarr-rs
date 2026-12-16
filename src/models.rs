@@ -12,6 +12,7 @@ pub struct Movie {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub release_date: Option<String>,
     pub imdb_id: Option<String>,
     pub genres: Vec<String>,
     pub monitored: bool,

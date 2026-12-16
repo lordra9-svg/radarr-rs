@@ -18,6 +18,7 @@ pub struct MetadataSearchResult {
     pub title: String,
     pub original_title: Option<String>,
     pub year: Option<i32>,
+    pub release_date: Option<String>,
     pub overview: Option<String>,
 }
 
@@ -31,6 +32,7 @@ pub struct MetadataMovie {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub release_date: Option<String>,
     pub imdb_id: Option<String>,
     pub genres: Vec<String>,
 }

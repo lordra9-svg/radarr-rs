@@ -27,9 +27,11 @@ pub struct MovieResource {
     pub sort_title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_on_disk: Option<i64>,
-    pub status: &'static str,
+    pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overview: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_date: Option<String>,
     pub images: Vec<Value>,
     pub year: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -70,6 +72,8 @@ pub struct MovieResource {
 impl MovieResource {
     pub fn from_movie(movie: &Movie) -> Self {
         let folder = folder_name(&movie.title, movie.year);
+        let status = release_status(movie.release_date.as_deref());
+        let is_available = meets_minimum_availability(status, &movie.minimum_availability);
 
         Self {
             id: Some(movie.id),
@@ -79,8 +83,9 @@ impl MovieResource {
             secondary_year_source_id: 0,
             sort_title: movie.sort_title.clone(),
             size_on_disk: Some(0),
-            status: "released",
+            status: status.to_string(),
             overview: movie.overview.clone(),
+            release_date: movie.release_date.clone(),
             images: Vec::new(),
             year: movie.year.unwrap_or(0),
             studio: movie.studio.clone(),
@@ -90,7 +95,7 @@ impl MovieResource {
             movie_file_id: 0,
             monitored: movie.monitored,
             minimum_availability: movie.minimum_availability.clone(),
-            is_available: meets_minimum_availability(&movie.minimum_availability),
+            is_available,
             folder_name: Some(folder.clone()),
             runtime: movie.runtime.unwrap_or(0),
             clean_title: clean_title(&movie.title),
@@ -111,6 +116,9 @@ impl MovieResource {
 
     pub fn from_search(result: &MetadataSearchResult) -> Self {
         let folder = folder_name(&result.title, result.year);
+        let minimum_availability = "released".to_string();
+        let status = release_status(result.release_date.as_deref());
+        let is_available = meets_minimum_availability(status, &minimum_availability);
 
         Self {
             id: None,
@@ -120,8 +128,9 @@ impl MovieResource {
             secondary_year_source_id: 0,
             sort_title: sort_title(&result.title),
             size_on_disk: None,
-            status: "released",
+            status: status.to_string(),
             overview: result.overview.clone(),
+            release_date: result.release_date.clone(),
             images: Vec::new(),
             year: result.year.unwrap_or(0),
             studio: None,
@@ -130,8 +139,8 @@ impl MovieResource {
             has_file: None,
             movie_file_id: 0,
             monitored: true,
-            minimum_availability: "released".to_string(),
-            is_available: meets_minimum_availability("released"),
+            minimum_availability,
+            is_available,
             folder_name: Some(folder.clone()),
             runtime: 0,
             clean_title: clean_title(&result.title),
@@ -152,6 +161,9 @@ impl MovieResource {
 
     pub fn from_metadata(movie: &MetadataMovie) -> Self {
         let folder = folder_name(&movie.title, movie.year);
+        let minimum_availability = "released".to_string();
+        let status = release_status(movie.release_date.as_deref());
+        let is_available = meets_minimum_availability(status, &minimum_availability);
 
         Self {
             id: None,
@@ -161,8 +173,9 @@ impl MovieResource {
             secondary_year_source_id: 0,
             sort_title: sort_title(&movie.title),
             size_on_disk: None,
-            status: "released",
+            status: status.to_string(),
             overview: movie.overview.clone(),
+            release_date: movie.release_date.clone(),
             images: Vec::new(),
             year: movie.year.unwrap_or(0),
             studio: movie.studio.clone(),
@@ -171,8 +184,8 @@ impl MovieResource {
             has_file: None,
             movie_file_id: 0,
             monitored: true,
-            minimum_availability: "released".to_string(),
-            is_available: meets_minimum_availability("released"),
+            minimum_availability,
+            is_available,
             folder_name: Some(folder.clone()),
             runtime: movie.runtime.unwrap_or(0),
             clean_title: clean_title(&movie.title),
@@ -192,7 +205,27 @@ impl MovieResource {
     }
 }
 
-fn meets_minimum_availability(minimum_availability: &str) -> bool {
+fn release_status(release_date: Option<&str>) -> &'static str {
+    let Some(release_date) = release_date.map(str::trim).filter(|date| !date.is_empty()) else {
+        return "tba";
+    };
+    let release_date = release_date.get(..10).unwrap_or(release_date);
+    let now = time::OffsetDateTime::now_utc();
+    let today = format!(
+        "{:04}-{:02}-{:02}",
+        now.year(),
+        u8::from(now.month()),
+        now.day()
+    );
+
+    if release_date <= today.as_str() {
+        "released"
+    } else {
+        "announced"
+    }
+}
+
+fn meets_minimum_availability(status: &str, minimum_availability: &str) -> bool {
     fn rank(value: &str) -> u8 {
         match value {
             "tba" => 0,
@@ -203,12 +236,32 @@ fn meets_minimum_availability(minimum_availability: &str) -> bool {
         }
     }
 
-    rank("released") >= rank(minimum_availability)
+    rank(status) >= rank(minimum_availability)
 }
 
 fn folder_name(title: &str, year: Option<i32>) -> String {
     match year {
         Some(year) if year > 0 => format!("{title} ({year})"),
         _ => title.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_status_uses_release_date() {
+        assert_eq!(release_status(Some("1999-03-30")), "released");
+        assert_eq!(release_status(Some("2999-01-01")), "announced");
+        assert_eq!(release_status(None), "tba");
+    }
+
+    #[test]
+    fn availability_follows_release_status_order() {
+        assert!(meets_minimum_availability("released", "released"));
+        assert!(meets_minimum_availability("released", "announced"));
+        assert!(!meets_minimum_availability("announced", "released"));
+        assert!(!meets_minimum_availability("tba", "announced"));
     }
 }

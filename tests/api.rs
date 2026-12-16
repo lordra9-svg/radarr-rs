@@ -64,6 +64,7 @@ impl MetadataProvider for FakeMetadataProvider {
             title: "The Matrix".to_string(),
             original_title: Some("The Matrix".to_string()),
             year: Some(1999),
+            release_date: Some("1999-03-30".to_string()),
             overview: Some("A hacker learns the truth.".to_string()),
         }])
     }
@@ -77,6 +78,7 @@ impl MetadataProvider for FakeMetadataProvider {
             overview: Some("A hacker learns the truth.".to_string()),
             studio: Some("Warner Bros.".to_string()),
             runtime: Some(136),
+            release_date: Some("1999-03-30".to_string()),
             imdb_id: Some("tt0133093".to_string()),
             genres: vec!["Action".to_string(), "Science Fiction".to_string()],
         })
@@ -121,7 +123,7 @@ async fn movie_crud_uses_radarr_v3_shapes() {
             authed(Request::post("/api/v3/movie"))
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
-                    r#"{"tmdbId":603,"title":"The Matrix","year":1999,"runtime":136,"genres":["Action","Science Fiction"],"minimumAvailability":"released"}"#,
+                    r#"{"tmdbId":603,"title":"The Matrix","year":1999,"runtime":136,"releaseDate":"1999-03-30","genres":["Action","Science Fiction"],"minimumAvailability":"released"}"#,
                 ))
                 .unwrap(),
         )
@@ -145,6 +147,7 @@ async fn movie_crud_uses_radarr_v3_shapes() {
     assert_eq!(movie["titleSlug"], "603");
     assert_eq!(movie["minimumAvailability"], "released");
     assert_eq!(movie["status"], "released");
+    assert_eq!(movie["releaseDate"], "1999-03-30");
     assert_eq!(movie["monitored"], true);
     assert_eq!(movie["hasFile"], false);
     assert_eq!(movie["isAvailable"], true);
@@ -319,6 +322,7 @@ async fn movie_lookup_maps_metadata_to_radarr_movie_resources() {
     assert_eq!(results[0]["year"], 1999);
     assert_eq!(results[0]["sortTitle"], "matrix");
     assert_eq!(results[0]["cleanTitle"], "thematrix");
+    assert_eq!(results[0]["releaseDate"], "1999-03-30");
     assert_eq!(results[0]["isAvailable"], true);
 
     let tmdb_response = app
@@ -338,6 +342,7 @@ async fn movie_lookup_maps_metadata_to_radarr_movie_resources() {
     assert_eq!(movie["runtime"], 136);
     assert_eq!(movie["isAvailable"], true);
     assert_eq!(movie["imdbId"], "tt0133093");
+    assert_eq!(movie["releaseDate"], "1999-03-30");
     assert_eq!(
         movie["genres"],
         serde_json::json!(["Action", "Science Fiction"])

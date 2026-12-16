@@ -17,6 +17,7 @@ pub struct CreateMovieInput {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub release_date: Option<String>,
     pub imdb_id: Option<String>,
     pub genres: Option<Vec<String>>,
     pub monitored: Option<bool>,
@@ -33,6 +34,7 @@ pub struct UpdateMovieInput {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
+    pub release_date: Option<String>,
     pub imdb_id: Option<String>,
     pub genres: Option<Vec<String>>,
     pub monitored: Option<bool>,
@@ -136,6 +138,7 @@ impl MovieService {
             overview: input.overview,
             studio: input.studio,
             runtime: input.runtime,
+            release_date: input.release_date,
             imdb_id: input.imdb_id,
             genres: input.genres.unwrap_or_default(),
             monitored: input.monitored.unwrap_or(true),
@@ -206,6 +209,7 @@ impl MovieService {
             overview: input.overview.or(existing.overview),
             studio: input.studio.or(existing.studio),
             runtime: input.runtime.or(existing.runtime),
+            release_date: input.release_date.or(existing.release_date),
             imdb_id: input.imdb_id.or(existing.imdb_id),
             genres: input.genres.unwrap_or(existing.genres),
             monitored: input.monitored.unwrap_or(existing.monitored),
@@ -335,6 +339,7 @@ mod tests {
                 overview: movie.overview,
                 studio: movie.studio,
                 runtime: movie.runtime,
+                release_date: movie.release_date,
                 imdb_id: movie.imdb_id,
                 genres: movie.genres,
                 monitored: movie.monitored,
@@ -369,6 +374,7 @@ mod tests {
             movie.overview = changes.overview;
             movie.studio = changes.studio;
             movie.runtime = changes.runtime;
+            movie.release_date = changes.release_date;
             movie.imdb_id = changes.imdb_id;
             movie.genres = changes.genres;
             movie.monitored = changes.monitored;
@@ -402,6 +408,7 @@ mod tests {
             overview: None,
             studio: None,
             runtime: None,
+            release_date: None,
             imdb_id: None,
             genres: None,
             monitored: None,
@@ -495,6 +502,7 @@ mod tests {
                 year: Some(1999),
                 overview: Some("A hacker learns the truth.".to_string()),
                 runtime: Some(136),
+                release_date: None,
                 monitored: Some(true),
                 ..create_input(603, "The Matrix")
             })
@@ -511,6 +519,7 @@ mod tests {
                     overview: None,
                     studio: None,
                     runtime: None,
+                    release_date: None,
                     imdb_id: None,
                     genres: Some(vec!["Action".to_string()]),
                     monitored: Some(false),

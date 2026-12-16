@@ -138,6 +138,7 @@ fn parse_search_response(response: SearchResponse) -> Vec<MetadataSearchResult> 
             title: item.title,
             original_title: item.original_title,
             year: item.release_date.as_deref().and_then(year_from_date),
+            release_date: item.release_date,
             overview: item.overview,
         })
         .collect()
@@ -156,6 +157,7 @@ fn parse_movie_details(details: MovieDetails) -> MetadataMovie {
             .next()
             .map(|company| company.name),
         runtime: details.runtime.filter(|runtime| *runtime > 0),
+        release_date: details.release_date,
         imdb_id: details.imdb_id,
         genres: details.genres.into_iter().map(|genre| genre.name).collect(),
     }
@@ -250,6 +252,7 @@ mod tests {
         assert_eq!(results[0].tmdb_id, 603);
         assert_eq!(results[0].title, "The Matrix");
         assert_eq!(results[0].year, Some(1999));
+        assert_eq!(results[0].release_date.as_deref(), Some("1999-03-30"));
     }
 
     #[test]
@@ -273,6 +276,7 @@ mod tests {
 
         assert_eq!(movie.tmdb_id, 603);
         assert_eq!(movie.year, Some(1999));
+        assert_eq!(movie.release_date.as_deref(), Some("1999-03-30"));
         assert_eq!(movie.studio.as_deref(), Some("Warner Bros."));
         assert_eq!(movie.runtime, Some(136));
         assert_eq!(movie.imdb_id.as_deref(), Some("tt0133093"));
