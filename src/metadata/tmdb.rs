@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::{MetadataError, MetadataMovie, MetadataProvider, MetadataSearchResult};
+use crate::dates::parse_release_date;
 
 const DEFAULT_BASE_URL: &str = "https://api.themoviedb.org/3";
 const USER_AGENT: &str = "radarr-rs/0.1 (https://github.com/lordra9-svg/radarr-rs)";
@@ -138,6 +139,7 @@ fn parse_search_response(response: SearchResponse) -> Vec<MetadataSearchResult> 
             title: item.title,
             original_title: item.original_title,
             year: item.release_date.as_deref().and_then(year_from_date),
+            release_date: normalize_release_date(item.release_date),
             overview: item.overview,
         })
         .collect()
@@ -156,7 +158,20 @@ fn parse_movie_details(details: MovieDetails) -> MetadataMovie {
             .next()
             .map(|company| company.name),
         runtime: details.runtime.filter(|runtime| *runtime > 0),
+        release_date: normalize_release_date(details.release_date),
+        imdb_id: details.imdb_id,
         genres: details.genres.into_iter().map(|genre| genre.name).collect(),
+    }
+}
+
+fn normalize_release_date(value: Option<String>) -> Option<String> {
+    let value = value?;
+    let value = value.trim();
+
+    if parse_release_date(value).is_some() {
+        Some(value.to_string())
+    } else {
+        None
     }
 }
 
@@ -196,6 +211,8 @@ struct MovieDetails {
     overview: Option<String>,
     #[serde(default)]
     runtime: Option<i32>,
+    #[serde(default)]
+    imdb_id: Option<String>,
     #[serde(default)]
     genres: Vec<Genre>,
     #[serde(default)]
@@ -247,6 +264,7 @@ mod tests {
         assert_eq!(results[0].tmdb_id, 603);
         assert_eq!(results[0].title, "The Matrix");
         assert_eq!(results[0].year, Some(1999));
+        assert_eq!(results[0].release_date.as_deref(), Some("1999-03-30"));
     }
 
     #[test]
@@ -259,6 +277,7 @@ mod tests {
                 "release_date": "1999-03-30",
                 "overview": "A hacker learns the truth.",
                 "runtime": 136,
+                "imdb_id": "tt0133093",
                 "genres": [{"id": 28, "name": "Action"}, {"id": 878, "name": "Science Fiction"}],
                 "production_companies": [{"name": "Warner Bros."}, {"name": "Village Roadshow"}]
             }"#,
@@ -269,8 +288,10 @@ mod tests {
 
         assert_eq!(movie.tmdb_id, 603);
         assert_eq!(movie.year, Some(1999));
+        assert_eq!(movie.release_date.as_deref(), Some("1999-03-30"));
         assert_eq!(movie.studio.as_deref(), Some("Warner Bros."));
         assert_eq!(movie.runtime, Some(136));
+        assert_eq!(movie.imdb_id.as_deref(), Some("tt0133093"));
         assert_eq!(movie.genres, vec!["Action", "Science Fiction"]);
     }
 
