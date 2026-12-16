@@ -91,10 +91,28 @@ impl MovieRepository for SqliteMovieRepository {
         id: i64,
         changes: MovieChanges,
     ) -> Result<Option<Movie>, RepositoryError> {
-        let genres = serde_json::to_string(&changes.genres).unwrap_or_else(|_| "[]".to_string());
+        let genres = changes
+            .genres
+            .as_ref()
+            .map(|genres| serde_json::to_string(genres).unwrap_or_else(|_| "[]".to_string()));
         let row = sqlx::query_as::<_, MovieRow>(
             "UPDATE movies
-             SET title = ?, original_title = ?, sort_title = ?, year = ?, overview = ?, studio = ?, runtime = ?, release_date = ?, imdb_id = ?, genres = ?, monitored = ?, minimum_availability = ?, path = ?, root_folder_path = ?, quality_profile_id = ?, updated_at = ?
+             SET title = COALESCE(?, title),
+                 original_title = COALESCE(?, original_title),
+                 sort_title = COALESCE(?, sort_title),
+                 year = COALESCE(?, year),
+                 overview = COALESCE(?, overview),
+                 studio = COALESCE(?, studio),
+                 runtime = COALESCE(?, runtime),
+                 release_date = COALESCE(?, release_date),
+                 imdb_id = COALESCE(?, imdb_id),
+                 genres = COALESCE(?, genres),
+                 monitored = COALESCE(?, monitored),
+                 minimum_availability = COALESCE(?, minimum_availability),
+                 path = COALESCE(?, path),
+                 root_folder_path = COALESCE(?, root_folder_path),
+                 quality_profile_id = COALESCE(?, quality_profile_id),
+                 updated_at = ?
              WHERE id = ?
              RETURNING id, tmdb_id, title, original_title, sort_title, year, overview, studio, runtime, release_date, imdb_id, genres, monitored, minimum_availability, has_file, path, root_folder_path, quality_profile_id, added, created_at, updated_at",
         )

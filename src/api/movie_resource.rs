@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use crate::metadata::{MetadataMovie, MetadataSearchResult};
 use crate::models::Movie;
-use crate::services::movies::{clean_title, sort_title};
+use crate::services::movies::{clean_title, parse_release_date, sort_title};
 
 #[derive(Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -72,8 +72,9 @@ pub struct MovieResource {
 impl MovieResource {
     pub fn from_movie(movie: &Movie) -> Self {
         let folder = folder_name(&movie.title, movie.year);
+        let minimum_availability = display_minimum_availability(&movie.minimum_availability);
         let status = release_status(movie.release_date.as_deref());
-        let is_available = meets_minimum_availability(status, &movie.minimum_availability);
+        let is_available = meets_minimum_availability(status, &minimum_availability);
 
         Self {
             id: Some(movie.id),
@@ -94,7 +95,7 @@ impl MovieResource {
             has_file: Some(movie.has_file),
             movie_file_id: 0,
             monitored: movie.monitored,
-            minimum_availability: movie.minimum_availability.clone(),
+            minimum_availability,
             is_available,
             folder_name: Some(folder.clone()),
             runtime: movie.runtime.unwrap_or(0),
@@ -205,20 +206,22 @@ impl MovieResource {
     }
 }
 
+fn display_minimum_availability(value: &str) -> String {
+    if value.eq_ignore_ascii_case("preDB") {
+        "released".to_string()
+    } else {
+        value.to_string()
+    }
+}
+
 fn release_status(release_date: Option<&str>) -> &'static str {
-    let Some(release_date) = release_date.map(str::trim).filter(|date| !date.is_empty()) else {
+    let Some(release_date) = release_date.and_then(parse_release_date) else {
         return "tba";
     };
-    let release_date = release_date.get(..10).unwrap_or(release_date);
     let now = time::OffsetDateTime::now_utc();
-    let today = format!(
-        "{:04}-{:02}-{:02}",
-        now.year(),
-        u8::from(now.month()),
-        now.day()
-    );
+    let today = time::Date::from_calendar_date(now.year(), now.month(), now.day());
 
-    if release_date <= today.as_str() {
+    if today.is_ok_and(|today| release_date <= today) {
         "released"
     } else {
         "announced"
@@ -255,6 +258,8 @@ mod tests {
         assert_eq!(release_status(Some("1999-03-30")), "released");
         assert_eq!(release_status(Some("2999-01-01")), "announced");
         assert_eq!(release_status(None), "tba");
+        assert_eq!(release_status(Some("0")), "tba");
+        assert_eq!(release_status(Some("1999-99-99")), "tba");
     }
 
     #[test]

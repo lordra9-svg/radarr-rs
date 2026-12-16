@@ -123,6 +123,17 @@ impl MovieService {
             );
         }
 
+        let release_date = match input.release_date.as_deref() {
+            Some(value) => match validate_release_date(value) {
+                Ok(value) => Some(value),
+                Err(error) => {
+                    errors.push(error);
+                    None
+                }
+            },
+            None => None,
+        };
+
         if !errors.is_empty() {
             return Err(ServiceError::Validation(errors));
         }
@@ -138,7 +149,7 @@ impl MovieService {
             overview: input.overview,
             studio: input.studio,
             runtime: input.runtime,
-            release_date: input.release_date,
+            release_date,
             imdb_id: input.imdb_id,
             genres: input.genres.unwrap_or_default(),
             monitored: input.monitored.unwrap_or(true),
@@ -162,60 +173,91 @@ impl MovieService {
     }
 
     pub async fn update(&self, id: i64, input: UpdateMovieInput) -> Result<Movie, ServiceError> {
-        let existing = self.get(id).await?;
-        let title = input.title.unwrap_or(existing.title);
-        let title = title.trim();
+        let _existing = self.get(id).await?;
+        let UpdateMovieInput {
+            title,
+            original_title,
+            year,
+            overview,
+            studio,
+            runtime,
+            release_date,
+            imdb_id,
+            genres,
+            monitored,
+            minimum_availability,
+            path,
+            root_folder_path,
+            quality_profile_id,
+        } = input;
         let mut errors = Vec::new();
+        let title = match title {
+            Some(title) => {
+                let title = title.trim();
 
-        if title.is_empty() {
-            errors.push(ValidationError::new("title", "Title is required"));
-        }
-
-        let minimum_availability = match validate_minimum_availability(
-            input
-                .minimum_availability
-                .as_deref()
-                .unwrap_or(&existing.minimum_availability),
-        ) {
-            Ok(value) => value,
-            Err(error) => {
-                errors.push(error);
-                existing.minimum_availability.clone()
+                if title.is_empty() {
+                    errors.push(ValidationError::new("title", "Title is required"));
+                    None
+                } else {
+                    Some(title.to_string())
+                }
             }
+            None => None,
         };
-        let quality_profile_id = input
-            .quality_profile_id
-            .unwrap_or(existing.quality_profile_id);
-
-        if quality_profile_id <= 0 {
-            errors.push(
-                ValidationError::new(
-                    "qualityProfileId",
-                    "QualityProfileId must be greater than 0",
-                )
-                .with_attempted(quality_profile_id),
-            );
-        }
+        let sort_title = title.as_deref().map(sort_title);
+        let release_date = match release_date {
+            Some(value) => match validate_release_date(&value) {
+                Ok(value) => Some(value),
+                Err(error) => {
+                    errors.push(error);
+                    None
+                }
+            },
+            None => None,
+        };
+        let minimum_availability = match minimum_availability {
+            Some(value) => match validate_minimum_availability(&value) {
+                Ok(value) => Some(value),
+                Err(error) => {
+                    errors.push(error);
+                    None
+                }
+            },
+            None => None,
+        };
+        let quality_profile_id = match quality_profile_id {
+            Some(value) if value <= 0 => {
+                errors.push(
+                    ValidationError::new(
+                        "qualityProfileId",
+                        "QualityProfileId must be greater than 0",
+                    )
+                    .with_attempted(value),
+                );
+                None
+            }
+            other => other,
+        };
 
         if !errors.is_empty() {
             return Err(ServiceError::Validation(errors));
         }
 
         let changes = MovieChanges {
-            title: title.to_string(),
-            original_title: input.original_title.or(existing.original_title),
-            sort_title: sort_title(title),
-            year: input.year.or(existing.year),
-            overview: input.overview.or(existing.overview),
-            studio: input.studio.or(existing.studio),
-            runtime: input.runtime.or(existing.runtime),
-            release_date: input.release_date.or(existing.release_date),
-            imdb_id: input.imdb_id.or(existing.imdb_id),
-            genres: input.genres.unwrap_or(existing.genres),
-            monitored: input.monitored.unwrap_or(existing.monitored),
+            title,
+            original_title,
+            sort_title,
+            year,
+            overview,
+            studio,
+            runtime,
+            release_date,
+            imdb_id,
+            genres,
+            monitored,
             minimum_availability,
-            path: input.path.or(existing.path),
-            root_folder_path: input.root_folder_path.or(existing.root_folder_path),
+            path,
+            root_folder_path,
             quality_profile_id,
             updated_at: now_rfc3339(),
         };
@@ -252,6 +294,35 @@ fn validate_minimum_availability(value: &str) -> Result<String, ValidationError>
     };
 
     Ok((*canonical).to_string())
+}
+
+fn validate_release_date(value: &str) -> Result<String, ValidationError> {
+    let value = value.trim();
+
+    if parse_release_date(value).is_none() {
+        return Err(ValidationError::new(
+            "releaseDate",
+            "ReleaseDate must be a valid date in YYYY-MM-DD format",
+        )
+        .with_attempted(value));
+    }
+
+    Ok(value.to_string())
+}
+
+pub(crate) fn parse_release_date(value: &str) -> Option<time::Date> {
+    let value = value.trim();
+    let bytes = value.as_bytes();
+
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+
+    let year = value[0..4].parse::<i32>().ok()?;
+    let month = time::Month::try_from(value[5..7].parse::<u8>().ok()?).ok()?;
+    let day = value[8..10].parse::<u8>().ok()?;
+
+    time::Date::from_calendar_date(year, month, day).ok()
 }
 
 pub(crate) fn sort_title(title: &str) -> String {
@@ -367,21 +438,51 @@ mod tests {
                 return Ok(None);
             };
 
-            movie.title = changes.title;
-            movie.original_title = changes.original_title;
-            movie.sort_title = changes.sort_title;
-            movie.year = changes.year;
-            movie.overview = changes.overview;
-            movie.studio = changes.studio;
-            movie.runtime = changes.runtime;
-            movie.release_date = changes.release_date;
-            movie.imdb_id = changes.imdb_id;
-            movie.genres = changes.genres;
-            movie.monitored = changes.monitored;
-            movie.minimum_availability = changes.minimum_availability;
-            movie.path = changes.path;
-            movie.root_folder_path = changes.root_folder_path;
-            movie.quality_profile_id = changes.quality_profile_id;
+            if let Some(value) = changes.title {
+                movie.title = value;
+            }
+            if let Some(value) = changes.original_title {
+                movie.original_title = Some(value);
+            }
+            if let Some(value) = changes.sort_title {
+                movie.sort_title = value;
+            }
+            if let Some(value) = changes.year {
+                movie.year = Some(value);
+            }
+            if let Some(value) = changes.overview {
+                movie.overview = Some(value);
+            }
+            if let Some(value) = changes.studio {
+                movie.studio = Some(value);
+            }
+            if let Some(value) = changes.runtime {
+                movie.runtime = Some(value);
+            }
+            if let Some(value) = changes.release_date {
+                movie.release_date = Some(value);
+            }
+            if let Some(value) = changes.imdb_id {
+                movie.imdb_id = Some(value);
+            }
+            if let Some(value) = changes.genres {
+                movie.genres = value;
+            }
+            if let Some(value) = changes.monitored {
+                movie.monitored = value;
+            }
+            if let Some(value) = changes.minimum_availability {
+                movie.minimum_availability = value;
+            }
+            if let Some(value) = changes.path {
+                movie.path = Some(value);
+            }
+            if let Some(value) = changes.root_folder_path {
+                movie.root_folder_path = Some(value);
+            }
+            if let Some(value) = changes.quality_profile_id {
+                movie.quality_profile_id = value;
+            }
             movie.updated_at = changes.updated_at;
 
             Ok(Some(movie.clone()))

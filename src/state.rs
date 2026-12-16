@@ -10,6 +10,7 @@ pub struct AppState {
     pub metadata: Arc<MetadataService>,
     pub auth: Arc<AuthService>,
     pub started_at: OffsetDateTime,
+    pub migration_version: i32,
 }
 
 impl AppState {
@@ -18,12 +19,14 @@ impl AppState {
         metadata: Arc<MetadataService>,
         auth: Arc<AuthService>,
         started_at: OffsetDateTime,
+        migration_version: i32,
     ) -> Self {
         Self {
             movies,
             metadata,
             auth,
             started_at,
+            migration_version,
         }
     }
 }

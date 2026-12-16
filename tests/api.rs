@@ -27,12 +27,7 @@ async fn test_app() -> axum::Router {
 async fn test_app_with(metadata: Arc<dyn MetadataProvider>) -> axum::Router {
     let pool = db::connect_memory().await.expect("in-memory database");
 
-    build_app(bootstrap::sqlite_state(
-        pool,
-        metadata,
-        Some(API_KEY.to_string()),
-        false,
-    ))
+    build_app(bootstrap::sqlite_state(pool, metadata, Some(API_KEY.to_string()), false).await)
 }
 
 async fn response_json(response: axum::response::Response) -> Value {
@@ -108,6 +103,7 @@ async fn system_status_matches_radarr_v3_resource() {
     assert_eq!(body["authentication"], "forms");
     assert_eq!(body["mode"], "console");
     assert_eq!(body["runtimeName"], "rust");
+    assert_eq!(body["migrationVersion"], 3);
     assert_eq!(body["isLinux"], cfg!(target_os = "linux"));
     assert!(body["startTime"].is_string());
     assert!(body["packageVersion"].is_string());
@@ -240,6 +236,33 @@ async fn movie_crud_uses_radarr_v3_shapes() {
         1
     );
 
+    let unsupported_delete = app
+        .clone()
+        .oneshot(
+            authed(Request::delete(format!(
+                "/api/v3/movie/{movie_id}?deleteFiles=true"
+            )))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(unsupported_delete.status(), StatusCode::NOT_IMPLEMENTED);
+
+    let still_exists = app
+        .clone()
+        .oneshot(
+            authed(Request::builder())
+                .uri(format!("/api/v3/movie/{movie_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(still_exists.status(), StatusCode::OK);
+
     let delete_response = app
         .clone()
         .oneshot(
@@ -274,7 +297,7 @@ async fn movie_validation_returns_radarr_v3_failure_array() {
             authed(Request::post("/api/v3/movie"))
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
-                    r#"{"tmdbId":0,"title":"  ","minimumAvailability":"later","qualityProfileId":0}"#,
+                    r#"{"tmdbId":0,"title":"  ","minimumAvailability":"later","qualityProfileId":0,"releaseDate":"1999-99-99"}"#,
                 ))
                 .unwrap(),
         )
@@ -285,7 +308,13 @@ async fn movie_validation_returns_radarr_v3_failure_array() {
     let errors = response_json(response).await;
     let errors = errors.as_array().unwrap();
 
-    for property in ["tmdbId", "title", "minimumAvailability", "qualityProfileId"] {
+    for property in [
+        "tmdbId",
+        "title",
+        "minimumAvailability",
+        "qualityProfileId",
+        "releaseDate",
+    ] {
         assert!(
             errors.iter().any(|error| {
                 error["propertyName"] == property

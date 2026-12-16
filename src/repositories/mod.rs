@@ -38,21 +38,21 @@ pub struct NewMovie {
 }
 
 pub struct MovieChanges {
-    pub title: String,
+    pub title: Option<String>,
     pub original_title: Option<String>,
-    pub sort_title: String,
+    pub sort_title: Option<String>,
     pub year: Option<i32>,
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
     pub release_date: Option<String>,
     pub imdb_id: Option<String>,
-    pub genres: Vec<String>,
-    pub monitored: bool,
-    pub minimum_availability: String,
+    pub genres: Option<Vec<String>>,
+    pub monitored: Option<bool>,
+    pub minimum_availability: Option<String>,
     pub path: Option<String>,
     pub root_folder_path: Option<String>,
-    pub quality_profile_id: i64,
+    pub quality_profile_id: Option<i64>,
     pub updated_at: String,
 }
 

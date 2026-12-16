@@ -53,7 +53,7 @@ pub async fn status(State(state): State<AppState>) -> Json<SystemResource> {
         database_type: "sqLite",
         database_version: "3",
         authentication: "forms",
-        migration_version: 2,
+        migration_version: state.migration_version,
         url_base: "",
         runtime_version: env!("CARGO_PKG_VERSION"),
         runtime_name: "rust",

@@ -24,9 +24,7 @@ pub struct TmdbLookupQuery {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteMovieQuery {
-    #[allow(dead_code)]
     pub delete_files: Option<bool>,
-    #[allow(dead_code)]
     pub add_import_exclusion: Option<bool>,
 }
 
@@ -97,8 +95,14 @@ pub async fn update(
 pub async fn delete(
     Path(id): Path<i64>,
     State(state): State<AppState>,
-    Query(_query): Query<DeleteMovieQuery>,
+    Query(query): Query<DeleteMovieQuery>,
 ) -> Result<StatusCode, ApiError> {
+    if query.delete_files.unwrap_or(false) || query.add_import_exclusion.unwrap_or(false) {
+        return Err(ApiError::NotImplemented(
+            "deleteFiles and addImportExclusion are not supported".to_string(),
+        ));
+    }
+
     state.movies.delete(id).await?;
 
     Ok(StatusCode::OK)

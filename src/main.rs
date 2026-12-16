@@ -33,7 +33,8 @@ async fn main() -> Result<()> {
         metadata,
         config.api_key.clone(),
         config.secure_cookies,
-    );
+    )
+    .await;
 
     // Ensure the API key exists and is logged before serving requests.
     state.auth.api_key().await?;
