@@ -20,6 +20,7 @@ async fn main() -> Result<()> {
         .init();
 
     let config = Config::from_env()?;
+    let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let pool = db::connect(&config.database_url).await?;
     let metadata: Arc<dyn MetadataProvider> = match config.metadata_provider.as_str() {
         "tmdb" => Arc::new(TmdbProvider::new(
@@ -40,7 +41,6 @@ async fn main() -> Result<()> {
     state.auth.api_key().await?;
 
     let app = build_app(state);
-    let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
 
     tracing::info!(
         address = %format!("{}:{}", config.host, config.port),
