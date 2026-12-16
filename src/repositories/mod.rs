@@ -46,6 +46,7 @@ pub struct MovieChanges {
     pub studio: Option<String>,
     pub runtime: Option<i32>,
     pub release_date: Option<String>,
+    pub clear_release_date: bool,
     pub imdb_id: Option<String>,
     pub genres: Option<Vec<String>>,
     pub monitored: Option<bool>,

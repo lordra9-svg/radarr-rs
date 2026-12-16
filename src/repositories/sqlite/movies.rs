@@ -104,7 +104,7 @@ impl MovieRepository for SqliteMovieRepository {
                  overview = COALESCE(?, overview),
                  studio = COALESCE(?, studio),
                  runtime = COALESCE(?, runtime),
-                 release_date = COALESCE(?, release_date),
+                 release_date = CASE WHEN ? THEN NULL ELSE COALESCE(?, release_date) END,
                  imdb_id = COALESCE(?, imdb_id),
                  genres = COALESCE(?, genres),
                  monitored = COALESCE(?, monitored),
@@ -123,6 +123,7 @@ impl MovieRepository for SqliteMovieRepository {
         .bind(changes.overview)
         .bind(changes.studio)
         .bind(changes.runtime)
+        .bind(changes.clear_release_date)
         .bind(changes.release_date)
         .bind(changes.imdb_id)
         .bind(genres)

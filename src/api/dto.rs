@@ -1,6 +1,13 @@
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use crate::services::movies::{CreateMovieInput, UpdateMovieInput};
+
+fn deserialize_double_option<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,7 +20,8 @@ pub struct MovieInput {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
-    pub release_date: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub release_date: Option<Option<String>>,
     pub imdb_id: Option<String>,
     pub genres: Option<Vec<String>>,
     pub monitored: Option<bool>,
@@ -33,7 +41,7 @@ impl MovieInput {
             overview: self.overview,
             studio: self.studio,
             runtime: self.runtime,
-            release_date: self.release_date,
+            release_date: self.release_date.flatten(),
             imdb_id: self.imdb_id,
             genres: self.genres,
             monitored: self.monitored,

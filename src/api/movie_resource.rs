@@ -1,9 +1,10 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::dates::parse_release_date;
 use crate::metadata::{MetadataMovie, MetadataSearchResult};
 use crate::models::Movie;
-use crate::services::movies::{clean_title, parse_release_date, sort_title};
+use crate::services::movies::{clean_title, sort_title};
 
 #[derive(Debug, Serialize, Default)]
 #[serde(rename_all = "camelCase")]

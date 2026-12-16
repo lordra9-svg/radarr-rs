@@ -3,6 +3,7 @@ use std::sync::Arc;
 use super::ServiceError;
 use super::ValidationError;
 use super::now_rfc3339;
+use crate::dates::parse_release_date;
 use crate::models::Movie;
 use crate::repositories::{MovieChanges, MovieRepository, NewMovie, RepositoryError};
 
@@ -34,7 +35,7 @@ pub struct UpdateMovieInput {
     pub overview: Option<String>,
     pub studio: Option<String>,
     pub runtime: Option<i32>,
-    pub release_date: Option<String>,
+    pub release_date: Option<Option<String>>,
     pub imdb_id: Option<String>,
     pub genres: Option<Vec<String>>,
     pub monitored: Option<bool>,
@@ -205,15 +206,16 @@ impl MovieService {
             None => None,
         };
         let sort_title = title.as_deref().map(sort_title);
-        let release_date = match release_date {
-            Some(value) => match validate_release_date(&value) {
-                Ok(value) => Some(value),
+        let (release_date, clear_release_date) = match release_date {
+            None => (None, false),
+            Some(None) => (None, true),
+            Some(Some(value)) => match validate_release_date(&value) {
+                Ok(value) => (Some(value), false),
                 Err(error) => {
                     errors.push(error);
-                    None
+                    (None, false)
                 }
             },
-            None => None,
         };
         let minimum_availability = match minimum_availability {
             Some(value) => match validate_minimum_availability(&value) {
@@ -252,6 +254,7 @@ impl MovieService {
             studio,
             runtime,
             release_date,
+            clear_release_date,
             imdb_id,
             genres,
             monitored,
@@ -308,28 +311,6 @@ fn validate_release_date(value: &str) -> Result<String, ValidationError> {
     }
 
     Ok(value.to_string())
-}
-
-pub(crate) fn parse_release_date(value: &str) -> Option<time::Date> {
-    let value = value.trim();
-    let bytes = value.as_bytes();
-
-    if bytes.len() != 10
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || bytes
-            .iter()
-            .enumerate()
-            .any(|(index, byte)| index != 4 && index != 7 && !byte.is_ascii_digit())
-    {
-        return None;
-    }
-
-    let year = value[0..4].parse::<i32>().ok()?;
-    let month = time::Month::try_from(value[5..7].parse::<u8>().ok()?).ok()?;
-    let day = value[8..10].parse::<u8>().ok()?;
-
-    time::Date::from_calendar_date(year, month, day).ok()
 }
 
 pub(crate) fn sort_title(title: &str) -> String {
@@ -466,7 +447,9 @@ mod tests {
             if let Some(value) = changes.runtime {
                 movie.runtime = Some(value);
             }
-            if let Some(value) = changes.release_date {
+            if changes.clear_release_date {
+                movie.release_date = None;
+            } else if let Some(value) = changes.release_date {
                 movie.release_date = Some(value);
             }
             if let Some(value) = changes.imdb_id {
