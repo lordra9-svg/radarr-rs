@@ -5,5 +5,4 @@ fn main() {
         .unwrap_or(0);
 
     println!("cargo:rustc-env=BUILD_TIMESTAMP={seconds}");
-    println!("cargo:rerun-if-changed=build.rs");
 }

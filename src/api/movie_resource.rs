@@ -172,7 +172,7 @@ impl MovieResource {
             movie_file_id: 0,
             monitored: true,
             minimum_availability: "released".to_string(),
-            is_available: false,
+            is_available: meets_minimum_availability("released"),
             folder_name: Some(folder.clone()),
             runtime: movie.runtime.unwrap_or(0),
             clean_title: clean_title(&movie.title),
