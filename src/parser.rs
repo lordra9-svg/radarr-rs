@@ -195,7 +195,18 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
             .map_or(title.len(), |(offset, _)| *offset);
         let token = &title[start..end];
 
-        if token.len() == 4
+        if last_year.is_some() && is_release_metadata_token(&token.to_ascii_lowercase()) {
+            break;
+        }
+
+        let has_title_prefix = title[..start]
+            .chars()
+            .any(|prefix_character| prefix_character.is_alphanumeric());
+        let follows_hyphen = title[..start].ends_with('-');
+
+        if has_title_prefix
+            && !(last_year.is_some() && follows_hyphen)
+            && token.len() == 4
             && token.bytes().all(|byte| byte.is_ascii_digit())
             && let Ok(year) = token.parse::<i32>()
             && (1800..=2099).contains(&year)
@@ -208,6 +219,52 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
     }
 
     last_year
+}
+
+fn is_release_metadata_token(token: &str) -> bool {
+    if token.ends_with('p')
+        && token.len() > 1
+        && token[..token.len() - 1]
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+    {
+        return true;
+    }
+
+    matches!(
+        token,
+        "blu"
+            | "bluray"
+            | "brrip"
+            | "bdrip"
+            | "web"
+            | "webdl"
+            | "webrip"
+            | "hdtv"
+            | "dvdrip"
+            | "remux"
+            | "hdr"
+            | "hdr10"
+            | "dv"
+            | "atmos"
+            | "dts"
+            | "dtshd"
+            | "truehd"
+            | "ac3"
+            | "aac"
+            | "ddp"
+            | "ddp5"
+            | "hevc"
+            | "avc"
+            | "xvid"
+            | "divx"
+            | "x264"
+            | "x265"
+            | "h264"
+            | "h265"
+            | "10bit"
+            | "8bit"
+    )
 }
 
 fn is_identifier_context(prefix: &str) -> bool {
@@ -541,6 +598,27 @@ mod tests {
             edition("The.Christmas.Edition.1941.720p.HDTV.x264-CRiMSON"),
             None
         );
+    }
+
+    #[test]
+    fn keeps_numeric_movie_titles_and_parses_following_years() {
+        let numeric = parse_movie_title("1917").expect("title should parse");
+        assert_eq!(numeric.primary_title, "1917");
+        assert_eq!(numeric.year, None);
+
+        let with_year = parse_movie_title("1917.2019.1080p.BluRay");
+        let parsed = with_year.expect("title should parse");
+        assert_eq!(parsed.primary_title, "1917");
+        assert_eq!(parsed.year, Some(2019));
+    }
+
+    #[test]
+    fn ignores_numeric_release_group_tokens_after_quality_metadata() {
+        let parsed = parse_movie_title("The.Final.Cut.2004.Final.Cut.1080p.WEB.H264-2000")
+            .expect("title should parse");
+        assert_eq!(parsed.primary_title, "The Final Cut");
+        assert_eq!(parsed.year, Some(2004));
+        assert_eq!(parsed.edition.as_deref(), Some("Final Cut"));
     }
 
     #[test]

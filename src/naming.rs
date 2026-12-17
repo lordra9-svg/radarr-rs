@@ -129,9 +129,13 @@ pub fn clean_scene_title(title: &str) -> String {
         elided.push(character);
     }
 
-    let mut cleaned = String::with_capacity(elided.len());
+    let accentless: String = elided
+        .nfd()
+        .filter(|character| !unicode_normalization::char::is_combining_mark(*character))
+        .collect();
+    let mut cleaned = String::with_capacity(accentless.len());
 
-    for character in elided.chars() {
+    for character in accentless.chars() {
         if character.is_alphanumeric() || character == '_' {
             cleaned.push(character);
         } else if !cleaned.ends_with('+') {
@@ -139,12 +143,7 @@ pub fn clean_scene_title(title: &str) -> String {
         }
     }
 
-    let accentless: String = cleaned
-        .nfd()
-        .filter(|character| !unicode_normalization::char::is_combining_mark(*character))
-        .collect();
-
-    accentless.trim_matches(['+', ' ']).to_string()
+    cleaned.trim_matches(['+', ' ']).to_string()
 }
 
 fn strip_leading_the(title: &str) -> &str {
@@ -319,6 +318,12 @@ mod tests {
         for (input, expected) in cases {
             assert_eq!(clean_scene_title(input), expected, "input: {input}");
         }
+    }
+
+    #[test]
+    fn strips_precomposed_and_decomposed_accents_equally() {
+        assert_eq!(clean_scene_title("Amélie"), "Amelie");
+        assert_eq!(clean_scene_title("Ame\u{0301}lie"), "Amelie");
     }
 
     #[test]
