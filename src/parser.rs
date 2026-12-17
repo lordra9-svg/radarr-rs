@@ -176,6 +176,7 @@ fn strip_media_extension(title: &str) -> &str {
 fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
     let chars: Vec<(usize, char)> = title.char_indices().collect();
     let mut last_year = None;
+    let mut previous_was_metadata = false;
     let mut index = 0;
 
     while index < chars.len() {
@@ -194,8 +195,9 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
             .get(end_index)
             .map_or(title.len(), |(offset, _)| *offset);
         let token = &title[start..end];
+        let is_metadata = is_release_metadata_token(&token.to_ascii_lowercase());
 
-        if last_year.is_some() && is_release_metadata_token(&token.to_ascii_lowercase()) {
+        if last_year.is_some() && is_metadata {
             break;
         }
 
@@ -203,9 +205,10 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
             .chars()
             .any(|prefix_character| prefix_character.is_alphanumeric());
         let follows_hyphen = title[..start].ends_with('-');
+        let is_metadata_group_suffix = previous_was_metadata && follows_hyphen;
 
         if has_title_prefix
-            && !(last_year.is_some() && follows_hyphen)
+            && !is_metadata_group_suffix
             && token.len() == 4
             && token.bytes().all(|byte| byte.is_ascii_digit())
             && let Ok(year) = token.parse::<i32>()
@@ -215,6 +218,7 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
             last_year = Some((start, end, year));
         }
 
+        previous_was_metadata = is_metadata;
         index = end_index;
     }
 
@@ -613,12 +617,24 @@ mod tests {
     }
 
     #[test]
+    fn selects_hyphen_delimited_release_year_after_title_number() {
+        let parsed =
+            parse_movie_title("Blade.Runner.2049-2017.1080p.BluRay").expect("title should parse");
+        assert_eq!(parsed.primary_title, "Blade Runner 2049");
+        assert_eq!(parsed.year, Some(2017));
+    }
+
+    #[test]
     fn ignores_numeric_release_group_tokens_after_quality_metadata() {
         let parsed = parse_movie_title("The.Final.Cut.2004.Final.Cut.1080p.WEB.H264-2000")
             .expect("title should parse");
         assert_eq!(parsed.primary_title, "The Final Cut");
         assert_eq!(parsed.year, Some(2004));
         assert_eq!(parsed.edition.as_deref(), Some("Final Cut"));
+
+        let no_release_year =
+            parse_movie_title("Movie.1080p.WEB.H264-2000").expect("title should parse");
+        assert_eq!(no_release_year.year, None);
     }
 
     #[test]
