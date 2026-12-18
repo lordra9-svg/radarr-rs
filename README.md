@@ -35,7 +35,8 @@ Implemented:
 - Radarr v3-compatible movie CRUD with `MovieResource`, validation arrays, 201/202 status codes and lookup resources
 - System status resource compatible with Radarr v3
 - TMDB metadata provider (search, movie details including IMDb id) behind a provider trait, with an unconfigured fallback
-- Naming helpers: escaped braces, case-insensitive tokens, apostrophe-stripped search fallback, 255-byte truncation
+- Naming helpers: escaped braces, case-insensitive tokens, apostrophe-stripped search fallback, scene-search normalization (elision apostrophes, accents, separators), 255-byte truncation
+- Release-title parsing: primary title, release year (including underscore-separated title years), edition markers, and language tags including Spanish `Spa` vs `Spa (Latino)`
 - Video container classification (MKV/M2TS/TS, MP4/M4V/MOV, AVI/WMV)
 - URL path resolution with dot segments, Unicode-normalized path comparison and absolute library path validation
 - Session-cookie and API-key authentication with first-run setup
@@ -160,7 +161,9 @@ src/
   media.rs         movie container helpers
   metadata/        provider trait, TMDB provider and unconfigured stub
   models.rs        domain/output models
-  naming.rs        naming pattern and filename helpers
+  languages.rs     Radarr v3 language identifiers
+  naming.rs        naming pattern, filename and scene-search helpers
+  parser.rs        release title, year, edition and language parsing
   paths.rs         path validation and Unicode comparison
   repositories/    repository traits + SQLite implementation
   services/        domain services (no HTTP, no SQL)
