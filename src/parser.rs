@@ -176,7 +176,9 @@ fn strip_media_extension(title: &str) -> &str {
 fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
     let chars: Vec<(usize, char)> = title.char_indices().collect();
     let mut last_year = None;
+    let mut previous_token_key: Option<String> = None;
     let mut previous_was_metadata = false;
+    let mut metadata_seen = false;
     let mut index = 0;
 
     while index < chars.len() {
@@ -195,7 +197,9 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
             .get(end_index)
             .map_or(title.len(), |(offset, _)| *offset);
         let token = &title[start..end];
-        let is_metadata = is_release_metadata_token(&token.to_ascii_lowercase());
+        let token_key = token.to_ascii_lowercase();
+        let is_metadata = is_release_metadata_token(&token_key)
+            || is_metadata_pair(previous_token_key.as_deref(), &token_key);
 
         if last_year.is_some() && is_metadata {
             break;
@@ -205,7 +209,8 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
             .chars()
             .any(|prefix_character| prefix_character.is_alphanumeric());
         let follows_hyphen = title[..start].ends_with('-');
-        let is_metadata_group_suffix = previous_was_metadata && follows_hyphen;
+        let is_metadata_group_suffix =
+            (previous_was_metadata || (metadata_seen && last_year.is_some())) && follows_hyphen;
 
         if has_title_prefix
             && !is_metadata_group_suffix
@@ -219,10 +224,19 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
         }
 
         previous_was_metadata = is_metadata;
+        metadata_seen |= is_metadata;
+        previous_token_key = Some(token_key);
         index = end_index;
     }
 
     last_year
+}
+
+fn is_metadata_pair(previous: Option<&str>, current: &str) -> bool {
+    matches!(
+        (previous, current),
+        (Some("web"), "dl" | "rip") | (Some("blu"), "ray")
+    )
 }
 
 fn is_release_metadata_token(token: &str) -> bool {
@@ -237,15 +251,20 @@ fn is_release_metadata_token(token: &str) -> bool {
 
     matches!(
         token,
-        "blu"
-            | "bluray"
+        "bluray"
             | "brrip"
             | "bdrip"
-            | "web"
             | "webdl"
             | "webrip"
             | "hdtv"
+            | "dvd"
+            | "dvdr"
+            | "dvd5"
+            | "dvd9"
             | "dvdrip"
+            | "dvdscr"
+            | "bdscr"
+            | "hdrip"
             | "remux"
             | "hdr"
             | "hdr10"
@@ -268,6 +287,9 @@ fn is_release_metadata_token(token: &str) -> bool {
             | "h265"
             | "10bit"
             | "8bit"
+            | "repack"
+            | "proper"
+            | "internal"
     )
 }
 
@@ -614,6 +636,23 @@ mod tests {
         let parsed = with_year.expect("title should parse");
         assert_eq!(parsed.primary_title, "1917");
         assert_eq!(parsed.year, Some(2019));
+    }
+
+    #[test]
+    fn does_not_treat_title_word_web_as_release_metadata() {
+        let parsed =
+            parse_movie_title("Charlotte's.Web-2006.1080p.BluRay").expect("title should parse");
+        assert_eq!(parsed.primary_title, "Charlotte's Web");
+        assert_eq!(parsed.year, Some(2006));
+    }
+
+    #[test]
+    fn ignores_numeric_release_group_after_dvd_and_webdl_metadata() {
+        for release in ["Movie.2020.DVDR-2000", "Movie.2020.WEB-DL-2000"] {
+            let parsed = parse_movie_title(release).expect("title should parse");
+            assert_eq!(parsed.primary_title, "Movie", "release: {release}");
+            assert_eq!(parsed.year, Some(2020), "release: {release}");
+        }
     }
 
     #[test]
