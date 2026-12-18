@@ -68,7 +68,13 @@ pub fn parse_languages(title: &str) -> Vec<Language> {
     if tokens.iter().any(|token| token.key == "english") {
         push(Language::ENGLISH);
     }
-    if tokens.iter().any(|token| token.key == "spanish") {
+    let has_standalone_spanish = tokens.iter().enumerate().any(|(index, token)| {
+        is_spanish_full_name(&token.key)
+            && !tokens
+                .get(index + 1)
+                .is_some_and(|next| next.key == "latino")
+    });
+    if has_standalone_spanish {
         push(Language::SPANISH);
     }
     if tokens.iter().any(|token| token.key == "latino") {
@@ -85,7 +91,10 @@ pub fn parse_languages(title: &str) -> Vec<Language> {
             "french" | "truefrench" | "vff" | "vfq" | "vfi" | "fre" | "fra" => {
                 push(Language::FRENCH)
             }
-            "spanish" | "espanol" | "español" | "castellano" => push(Language::SPANISH),
+            key if is_spanish_full_name(key) && next_is_latino => {
+                push(Language::SPANISH_LATINO);
+            }
+            key if is_spanish_full_name(key) => push(Language::SPANISH),
             "spa" if next_is_latino => push(Language::SPANISH_LATINO),
             "spa" => push(Language::SPANISH),
             "latino" => push(Language::SPANISH_LATINO),
@@ -94,6 +103,10 @@ pub fn parse_languages(title: &str) -> Vec<Language> {
     }
 
     languages
+}
+
+fn is_spanish_full_name(key: &str) -> bool {
+    matches!(key, "spanish" | "espanol" | "español" | "castellano")
 }
 
 #[derive(Debug)]
@@ -702,6 +715,22 @@ mod tests {
             let languages = parse_languages(release);
             assert!(languages.contains(&Language::SPANISH), "release: {release}");
         }
+    }
+
+    #[test]
+    fn keeps_full_name_spanish_latino_separate_from_spanish() {
+        assert_eq!(
+            parse_languages("Spanish (Latino)"),
+            vec![Language::SPANISH_LATINO]
+        );
+
+        let both = parse_languages("Spanish (Latino) Spanish");
+        assert!(both.contains(&Language::SPANISH));
+        assert!(both.contains(&Language::SPANISH_LATINO));
+
+        let separated = parse_languages("Movie.Title.2019.Spanish.(Latino)");
+        assert!(separated.contains(&Language::SPANISH_LATINO));
+        assert!(!separated.contains(&Language::SPANISH));
     }
 
     #[test]
