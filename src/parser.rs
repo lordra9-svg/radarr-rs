@@ -199,7 +199,8 @@ fn find_release_year(title: &str) -> Option<(usize, usize, i32)> {
         let token = &title[start..end];
         let token_key = token.to_ascii_lowercase();
         let is_metadata = is_release_metadata_token(&token_key)
-            || is_metadata_pair(previous_token_key.as_deref(), &token_key);
+            || is_metadata_pair(previous_token_key.as_deref(), &token_key)
+            || (metadata_seen && is_contextual_metadata_token(&token_key));
 
         if last_year.is_some() && is_metadata {
             break;
@@ -287,10 +288,11 @@ fn is_release_metadata_token(token: &str) -> bool {
             | "h265"
             | "10bit"
             | "8bit"
-            | "repack"
-            | "proper"
-            | "internal"
     )
+}
+
+fn is_contextual_metadata_token(token: &str) -> bool {
+    matches!(token, "repack" | "proper" | "internal")
 }
 
 fn is_identifier_context(prefix: &str) -> bool {
@@ -636,6 +638,17 @@ mod tests {
         let parsed = with_year.expect("title should parse");
         assert_eq!(parsed.primary_title, "1917");
         assert_eq!(parsed.year, Some(2019));
+    }
+
+    #[test]
+    fn ambiguous_words_do_not_stop_year_selection_without_metadata_context() {
+        for release in [
+            "Movie.2000.Proper.2019.1080p",
+            "Movie.2000.Internal.2019.1080p",
+        ] {
+            let parsed = parse_movie_title(release).expect("title should parse");
+            assert_eq!(parsed.year, Some(2019), "release: {release}");
+        }
     }
 
     #[test]
