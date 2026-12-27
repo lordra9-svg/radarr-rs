@@ -1,5 +1,7 @@
 use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 
+use crate::services::indexers::IndexerInput as ServiceIndexerInput;
 use crate::services::movies::{CreateMovieInput, UpdateMovieInput};
 
 fn deserialize_double_option<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
@@ -68,6 +70,40 @@ impl MovieInput {
             path: self.path,
             root_folder_path: self.root_folder_path,
             quality_profile_id: self.quality_profile_id,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexerInput {
+    pub id: Option<i64>,
+    pub name: Option<String>,
+    pub implementation: Option<String>,
+    pub config_contract: Option<String>,
+    pub enable_rss: Option<bool>,
+    pub enable_automatic_search: Option<bool>,
+    pub enable_interactive_search: Option<bool>,
+    pub priority: Option<i32>,
+    pub download_client_id: Option<i64>,
+    pub tags: Option<Vec<i64>>,
+    pub fields: Option<Value>,
+}
+
+impl IndexerInput {
+    pub fn into_service(self) -> ServiceIndexerInput {
+        ServiceIndexerInput {
+            id: self.id,
+            name: self.name,
+            implementation: self.implementation,
+            config_contract: self.config_contract,
+            enable_rss: self.enable_rss,
+            enable_automatic_search: self.enable_automatic_search,
+            enable_interactive_search: self.enable_interactive_search,
+            priority: self.priority,
+            download_client_id: self.download_client_id,
+            tags: self.tags,
+            fields: self.fields,
         }
     }
 }

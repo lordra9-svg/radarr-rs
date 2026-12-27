@@ -11,8 +11,11 @@ Implemented so far:
 - `GET /api/v3/movie` (optional `tmdbId` filter) and `POST /api/v3/movie`
 - `GET /api/v3/movie/{id}`, `PUT /api/v3/movie/{id}`, `DELETE /api/v3/movie/{id}`
 - `GET /api/v3/movie/lookup?term=...` and `GET /api/v3/movie/lookup/tmdb?tmdbId=...`
+- `GET /api/v3/indexer`, `POST /api/v3/indexer`, `GET /api/v3/indexer/{id}`,
+  `PUT /api/v3/indexer/{id}`, `DELETE /api/v3/indexer/{id}`
+- `GET /api/v3/indexer/schema` and `POST /api/v3/indexer/test` (Newznab/Torznab templates, validation without persistence)
 - `GET /api/v3/queue` (empty Radarr paging envelope)
-- Radarr v3 style `MovieResource` responses and validation failure arrays
+- Radarr v3 style `MovieResource` and `IndexerResource` responses, validation failure arrays, and masked secret fields
 
 First-run setup and session auth are radarr-rs extensions under
 `/api/v3/auth`: `status`, `setup`, `login`, `logout`, and `me`. All other
@@ -33,6 +36,7 @@ Implemented:
 - Axum HTTP server with tracing and authentication middleware
 - SQLite storage with migrations
 - Radarr v3-compatible movie CRUD with `MovieResource`, validation arrays, 201/202 status codes and lookup resources
+- Prowlarr-style provider indexer CRUD with `IndexerResource`, schema templates, validation-only test endpoint and masked secrets
 - System status resource compatible with Radarr v3
 - TMDB metadata provider (search, movie details including IMDb id) behind a provider trait, with an unconfigured fallback
 - Naming helpers: escaped braces, case-insensitive tokens, apostrophe-stripped search fallback, scene-search normalization (elision apostrophes, accents, separators), 255-byte truncation
@@ -46,7 +50,7 @@ Planned:
 
 - More Radarr v3 resources: `rootfolder`, `qualityprofile`, `tag`, `history`, `command`
 - Alternative metadata providers behind the same trait
-- Indexers and download clients
+- Download clients
 - Import pipeline and file organization
 - Quality and metadata profiles
 - Scheduler and task queue
@@ -97,6 +101,14 @@ DELETE /api/v3/movie/{id}
 GET    /api/v3/movie/lookup?term=...
 GET    /api/v3/movie/lookup/tmdb?tmdbId=...
 
+GET    /api/v3/indexer
+POST   /api/v3/indexer
+GET    /api/v3/indexer/schema
+POST   /api/v3/indexer/test
+GET    /api/v3/indexer/{id}
+PUT    /api/v3/indexer/{id}
+DELETE /api/v3/indexer/{id}
+
 GET    /api/v3/queue
 ```
 
@@ -115,9 +127,9 @@ curl -X POST http://localhost:7878/api/v3/movie \
 
 ## Database migrations and rollback
 
-Radarr v3 adds migration `0003` (`imdb_id`, `root_folder_path`, and `release_date` on movies, all nullable). The server binds its listener before connecting to and migrating SQLite, so a port-bind failure cannot leave the database upgraded and unserved. The database backup is still recommended before upgrading.
+Radarr v3 adds migration `0003` (`imdb_id`, `root_folder_path`, and `release_date` on movies, all nullable) and migration `0004` (the `indexer` table). The server binds its listener before connecting to and migrating SQLite, so a port-bind failure cannot leave the database upgraded and unserved. The database backup is still recommended before upgrading.
 
-SQLx records applied migrations in `_sqlx_migrations`. Once `0003` is applied, an older binary that only embeds migrations `0001` and `0002` rejects the database at startup. To restore the earlier binary, stop the server, restore a verified pre-upgrade backup of the SQLite database, and start the earlier binary; preserving writes made after the upgrade requires restoring them separately. Because the snapshot can also restore sessions that were logged out after the backup, invalidate sessions before starting the earlier binary, for example by running `DELETE FROM sessions;` against the restored database. Restarting the updated binary preserves the upgraded database.
+SQLx records applied migrations in `_sqlx_migrations`. Once `0004` is applied, an older binary that only embeds earlier migrations rejects the database at startup. To restore the earlier binary, stop the server, restore a verified pre-upgrade backup of the SQLite database, and start the earlier binary; preserving writes made after the upgrade requires restoring them separately. Because the snapshot can also restore sessions that were logged out after the backup, invalidate sessions before starting the earlier binary, for example by running `DELETE FROM sessions;` against the restored database. Restarting the updated binary preserves the upgraded database.
 
 ## Static musl build
 

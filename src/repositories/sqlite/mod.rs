@@ -1,8 +1,10 @@
 mod auth;
+mod indexers;
 mod movies;
 mod rows;
 
 pub use auth::SqliteAuthRepository;
+pub use indexers::SqliteIndexerRepository;
 pub use movies::SqliteMovieRepository;
 
 use crate::repositories::RepositoryError;
