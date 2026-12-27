@@ -74,6 +74,8 @@ impl IndexerRepository for SqliteIndexerRepository {
         &self,
         id: i64,
         changes: IndexerChanges,
+        expected_fields: String,
+        expected_updated_at: String,
     ) -> Result<Option<Indexer>, RepositoryError> {
         let tags = changes
             .tags
@@ -96,7 +98,7 @@ impl IndexerRepository for SqliteIndexerRepository {
                  tags = COALESCE(?, tags),
                  fields = COALESCE(?, fields),
                  updated_at = ?
-             WHERE id = ?
+             WHERE id = ? AND fields = ? AND updated_at = ?
              RETURNING id, name, implementation, config_contract, enable_rss, enable_automatic_search, enable_interactive_search, priority, download_client_id, tags, fields, added, created_at, updated_at",
         )
         .bind(changes.name)
@@ -111,6 +113,8 @@ impl IndexerRepository for SqliteIndexerRepository {
         .bind(fields)
         .bind(changes.updated_at)
         .bind(id)
+        .bind(expected_fields)
+        .bind(expected_updated_at)
         .fetch_optional(&self.pool)
         .await
         .map_err(map_sqlx)?;

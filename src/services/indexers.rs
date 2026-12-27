@@ -69,13 +69,44 @@ impl IndexerService {
     }
 
     pub async fn update(&self, id: i64, input: IndexerInput) -> Result<Indexer, ServiceError> {
-        let existing = self.get(id).await?;
-        let changes = self.validate_update(&existing, input).await?;
+        const MAX_ATTEMPTS: usize = 5;
 
-        self.repository
-            .update(id, changes)
-            .await?
-            .ok_or_else(|| ServiceError::NotFound(format!("indexer {id}")))
+        for attempt in 0..MAX_ATTEMPTS {
+            let existing = self.get(id).await?;
+            let changes = self.validate_update(&existing, input.clone()).await?;
+            let expected_fields = serde_json::to_string(&existing.fields).map_err(|error| {
+                ServiceError::Internal(anyhow::anyhow!("serializing indexer fields: {error}"))
+            })?;
+
+            match self
+                .repository
+                .update(id, changes, expected_fields, existing.updated_at.clone())
+                .await
+            {
+                Ok(Some(indexer)) => return Ok(indexer),
+                Ok(None) => {
+                    if self.repository.get(id).await?.is_none() {
+                        return Err(ServiceError::NotFound(format!("indexer {id}")));
+                    }
+                    if attempt + 1 == MAX_ATTEMPTS {
+                        return Err(ServiceError::Conflict(
+                            "indexer was changed concurrently; retry the update".to_string(),
+                        ));
+                    }
+                }
+                Err(RepositoryError::Conflict) => {
+                    return Err(ServiceError::Validation(vec![ValidationError::new(
+                        "name",
+                        "An indexer with this name already exists",
+                    )]));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+
+        Err(ServiceError::Conflict(
+            "indexer was changed concurrently; retry the update".to_string(),
+        ))
     }
 
     pub async fn delete(&self, id: i64) -> Result<(), ServiceError> {
@@ -182,9 +213,16 @@ impl IndexerService {
                     None
                 }
             },
-            None => implementation
-                .as_ref()
-                .map(|implementation| format!("{implementation}Settings")),
+            None => implementation.as_ref().and_then(|implementation| {
+                let contract = format!("{implementation}Settings");
+                match validate_config_contract(&contract) {
+                    Ok(value) => Some(value),
+                    Err(error) => {
+                        errors.push(error);
+                        None
+                    }
+                }
+            }),
         };
 
         let priority = match input.priority {
@@ -752,5 +790,125 @@ mod tests {
         assert_eq!(protocol_for("Newznab", "NewznabSettings"), "usenet");
         assert_eq!(protocol_for("Custom", "TorznabSettings"), "torrent");
         assert_eq!(protocol_for("Custom", "NewznabSettings"), "usenet");
+    }
+
+    struct RacingRepository {
+        inner: Arc<dyn IndexerRepository>,
+        raced: std::sync::atomic::AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl IndexerRepository for RacingRepository {
+        async fn list(&self) -> Result<Vec<Indexer>, RepositoryError> {
+            self.inner.list().await
+        }
+
+        async fn get(&self, id: i64) -> Result<Option<Indexer>, RepositoryError> {
+            let snapshot = self.inner.get(id).await?;
+            if !self.raced.swap(true, std::sync::atomic::Ordering::SeqCst)
+                && let Some(existing) = snapshot.as_ref()
+            {
+                let mut fields = existing.fields.clone();
+                for field in &mut fields {
+                    if field.name.eq_ignore_ascii_case("apiKey") {
+                        field.value = Value::String("new-key".to_string());
+                    }
+                }
+                let expected_fields = serde_json::to_string(&existing.fields)
+                    .map_err(|error| RepositoryError::Internal(error.into()))?;
+                let changes = IndexerChanges {
+                    name: None,
+                    implementation: None,
+                    config_contract: None,
+                    enable_rss: None,
+                    enable_automatic_search: None,
+                    enable_interactive_search: None,
+                    priority: None,
+                    download_client_id: None,
+                    tags: None,
+                    fields: Some(fields),
+                    updated_at: now_rfc3339(),
+                };
+                self.inner
+                    .update(id, changes, expected_fields, existing.updated_at.clone())
+                    .await?;
+            }
+            Ok(snapshot)
+        }
+
+        async fn create(&self, indexer: NewIndexer) -> Result<Indexer, RepositoryError> {
+            self.inner.create(indexer).await
+        }
+
+        async fn update(
+            &self,
+            id: i64,
+            changes: IndexerChanges,
+            expected_fields: String,
+            expected_updated_at: String,
+        ) -> Result<Option<Indexer>, RepositoryError> {
+            self.inner
+                .update(id, changes, expected_fields, expected_updated_at)
+                .await
+        }
+
+        async fn delete(&self, id: i64) -> Result<bool, RepositoryError> {
+            self.inner.delete(id).await
+        }
+    }
+
+    #[tokio::test]
+    async fn masked_update_retries_when_secret_changes_concurrently() {
+        let pool = crate::db::connect_memory().await.unwrap();
+        let inner: Arc<dyn IndexerRepository> = Arc::new(
+            crate::repositories::sqlite::SqliteIndexerRepository::new(pool),
+        );
+        let racing: Arc<dyn IndexerRepository> = Arc::new(RacingRepository {
+            inner: inner.clone(),
+            raced: std::sync::atomic::AtomicBool::new(false),
+        });
+        let service = IndexerService::new(racing);
+        let created = service
+            .create(IndexerInput {
+                name: Some("Racing Indexer".to_string()),
+                implementation: Some("Newznab".to_string()),
+                fields: Some(serde_json::json!([
+                    {"name": "baseUrl", "value": "http://example.invalid"},
+                    {"name": "apiKey", "value": "old-key"}
+                ])),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let updated = service
+            .update(
+                created.id,
+                IndexerInput {
+                    fields: Some(serde_json::json!([
+                        {"name": "baseUrl", "value": "http://example.invalid"},
+                        {"name": "apiKey", "value": MASKED_VALUE}
+                    ])),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let key = updated
+            .fields
+            .iter()
+            .find(|field| field.name == "apiKey")
+            .unwrap()
+            .value
+            .clone();
+        assert_eq!(key, Value::String("new-key".to_string()));
+        let stored = inner.get(created.id).await.unwrap().unwrap();
+        let stored_key = stored
+            .fields
+            .iter()
+            .find(|field| field.name == "apiKey")
+            .unwrap()
+            .value
+            .clone();
+        assert_eq!(stored_key, Value::String("new-key".to_string()));
     }
 }

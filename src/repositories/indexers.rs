@@ -42,6 +42,8 @@ pub trait IndexerRepository: Send + Sync {
         &self,
         id: i64,
         changes: IndexerChanges,
+        expected_fields: String,
+        expected_updated_at: String,
     ) -> Result<Option<Indexer>, RepositoryError>;
     async fn delete(&self, id: i64) -> Result<bool, RepositoryError>;
 }
