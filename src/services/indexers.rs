@@ -414,8 +414,24 @@ impl IndexerService {
     }
 }
 
+fn normalized_field_name(name: &str) -> String {
+    name.to_ascii_lowercase().replace(['_', '-'], "")
+}
+
+fn find_matching_field<'a>(fields: &'a [IndexerField], name: &str) -> Option<&'a IndexerField> {
+    fields
+        .iter()
+        .find(|field| field.name.eq_ignore_ascii_case(name))
+        .or_else(|| {
+            let normalized = normalized_field_name(name);
+            fields
+                .iter()
+                .find(|field| normalized_field_name(&field.name) == normalized)
+        })
+}
+
 pub fn is_secret_field(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase().replace(['_', '-'], "");
+    let lower = normalized_field_name(name);
 
     ["apikey", "password", "token", "secret"]
         .iter()
@@ -690,9 +706,7 @@ fn resolve_masked_fields(
             continue;
         }
 
-        let existing = existing_fields
-            .iter()
-            .find(|candidate| candidate.name.eq_ignore_ascii_case(&field.name));
+        let existing = find_matching_field(existing_fields, &field.name);
 
         match existing {
             Some(existing) if has_non_empty_value(&existing.value) => {
@@ -792,6 +806,24 @@ mod tests {
             mask_field_value("baseUrl", &json!("http://x")),
             json!("http://x")
         );
+    }
+
+    #[test]
+    fn resolves_masked_fields_with_normalized_name_and_non_string_value() {
+        let existing = vec![IndexerField {
+            order: 0,
+            name: "api_key".to_string(),
+            value: json!({"nested": true}),
+        }];
+        let mut fields = vec![IndexerField {
+            order: 0,
+            name: "apiKey".to_string(),
+            value: json!(MASKED_VALUE),
+        }];
+
+        let errors = resolve_masked_fields(&mut fields, &existing);
+        assert!(errors.is_empty());
+        assert_eq!(fields[0].value, json!({"nested": true}));
     }
 
     #[test]
