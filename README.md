@@ -15,7 +15,7 @@ Implemented so far:
   `PUT /api/v3/indexer/{id}`, `DELETE /api/v3/indexer/{id}`
 - `GET /api/v3/indexer/schema` and `POST /api/v3/indexer/test` (Newznab/Torznab templates, validation without persistence)
 - `GET /api/v3/queue` (empty Radarr paging envelope)
-- Radarr v3 style `MovieResource` and `IndexerResource` responses, validation failure arrays, and masked secret fields
+- Radarr v3 style `MovieResource` and `IndexerResource` responses, validation failure arrays, and masked secret fields (secret-like names, including `_`/`-` variants, with any non-empty value)
 
 First-run setup and session auth are radarr-rs extensions under
 `/api/v3/auth`: `status`, `setup`, `login`, `logout`, and `me`. All other

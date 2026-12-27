@@ -415,16 +415,15 @@ impl IndexerService {
 }
 
 pub fn is_secret_field(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
+    let lower = name.to_ascii_lowercase().replace(['_', '-'], "");
 
-    lower == "apikey"
-        || ["apikey", "password", "token", "secret"]
-            .iter()
-            .any(|needle| lower.contains(needle))
+    ["apikey", "password", "token", "secret"]
+        .iter()
+        .any(|needle| lower.contains(needle))
 }
 
 pub fn mask_field_value(name: &str, value: &Value) -> Value {
-    if is_secret_field(name) && value.as_str().is_some_and(|text| !text.is_empty()) {
+    if is_secret_field(name) && has_non_empty_value(value) {
         Value::String(MASKED_VALUE.to_string())
     } else {
         value.clone()
@@ -768,6 +767,8 @@ mod tests {
     #[test]
     fn masks_secret_field_values_only_when_non_empty() {
         assert!(is_secret_field("apiKey"));
+        assert!(is_secret_field("api_key"));
+        assert!(is_secret_field("api-key"));
         assert!(is_secret_field("myPassword"));
         assert!(is_secret_field("accessToken"));
         assert!(is_secret_field("clientSecret"));
@@ -777,7 +778,16 @@ mod tests {
             mask_field_value("apiKey", &json!("secret")),
             json!(MASKED_VALUE)
         );
+        assert_eq!(
+            mask_field_value("api_key", &json!(12345)),
+            json!(MASKED_VALUE)
+        );
+        assert_eq!(
+            mask_field_value("api-key", &json!({"nested": true})),
+            json!(MASKED_VALUE)
+        );
         assert_eq!(mask_field_value("apiKey", &json!("")), json!(""));
+        assert_eq!(mask_field_value("apiKey", &Value::Null), Value::Null);
         assert_eq!(
             mask_field_value("baseUrl", &json!("http://x")),
             json!("http://x")
