@@ -1,8 +1,10 @@
 pub mod auth;
+pub mod indexers;
 pub mod metadata;
 pub mod movies;
 
 pub use auth::{AuthService, AuthStatus, AuthUser};
+pub use indexers::IndexerService;
 pub use metadata::MetadataService;
 pub use movies::MovieService;
 
