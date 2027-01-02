@@ -4,6 +4,8 @@
 //! single-brace tokens are replaced case-insensitively, and a path component is
 //! limited to 255 UTF-8 bytes.
 
+use unicode_normalization::UnicodeNormalization;
+
 /// Maximum length of a single file-name component on common filesystems.
 pub const MAX_FILENAME_BYTES: usize = 255;
 
@@ -100,6 +102,113 @@ pub fn strip_apostrophes(query: &str) -> String {
         .to_string()
 }
 
+/// Convert a movie title into an indexer scene-search query.
+///
+/// Elision apostrophes (for example `l'arche`, `qu'on`, `Jusqu'à`) become
+/// word separators, while possessive/contraction apostrophes (for example
+/// `Pan's`, `Don't`, `C'mon`) are removed. Other non-word characters become
+/// `+`, accents are stripped, and separators are collapsed.
+pub fn clean_scene_title(title: &str) -> String {
+    let without_the = strip_leading_the(title);
+    let expanded = without_the.replace('&', "and");
+    let chars: Vec<char> = expanded.chars().collect();
+    let mut elided = String::with_capacity(expanded.len());
+
+    for (index, character) in chars.iter().copied().enumerate() {
+        if is_apostrophe(character) {
+            if is_elision_apostrophe(&chars, index) {
+                elided.push(' ');
+            }
+            continue;
+        }
+
+        if character == '.' {
+            continue;
+        }
+
+        elided.push(character);
+    }
+
+    let accentless: String = elided
+        .nfd()
+        .filter(|character| !unicode_normalization::char::is_combining_mark(*character))
+        .collect();
+    let mut cleaned = String::with_capacity(accentless.len());
+
+    for character in accentless.chars() {
+        if character.is_alphanumeric() || character == '_' {
+            cleaned.push(character);
+        } else if !cleaned.ends_with('+') {
+            cleaned.push('+');
+        }
+    }
+
+    cleaned.trim_matches(['+', ' ']).to_string()
+}
+
+fn strip_leading_the(title: &str) -> &str {
+    let mut indices = title.char_indices();
+    let Some((_, first)) = indices.next() else {
+        return title;
+    };
+    let Some((_, second)) = indices.next() else {
+        return title;
+    };
+    let Some((_, third)) = indices.next() else {
+        return title;
+    };
+    let Some((fourth_index, fourth)) = indices.next() else {
+        return title;
+    };
+
+    if first.eq_ignore_ascii_case(&'t')
+        && second.eq_ignore_ascii_case(&'h')
+        && third.eq_ignore_ascii_case(&'e')
+        && fourth.is_whitespace()
+    {
+        &title[fourth_index + fourth.len_utf8()..]
+    } else {
+        title
+    }
+}
+
+fn is_apostrophe(character: char) -> bool {
+    matches!(
+        character,
+        '\'' | '\u{0060}' | '\u{00B4}' | '\u{2018}' | '\u{2019}'
+    )
+}
+
+fn is_elision_apostrophe(chars: &[char], apostrophe_index: usize) -> bool {
+    let mut word_start = apostrophe_index;
+    while word_start > 0
+        && (chars[word_start - 1].is_alphanumeric() || chars[word_start - 1] == '_')
+    {
+        word_start -= 1;
+    }
+
+    let word: String = chars[word_start..apostrophe_index]
+        .iter()
+        .flat_map(|character| character.to_lowercase())
+        .collect();
+    let word_char_count = chars[word_start..apostrophe_index].len();
+
+    let preceding_is_elision = (word_char_count == 1
+        && matches!(word.as_str(), "c" | "d" | "j" | "l" | "m" | "n" | "s" | "t"))
+        || word.ends_with("qu");
+    if !preceding_is_elision {
+        return false;
+    }
+
+    let Some(next) = chars.get(apostrophe_index + 1).copied() else {
+        return false;
+    };
+    let lower_next = next.to_lowercase().next().unwrap_or(next);
+
+    matches!(lower_next, 'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'h')
+        || ('\u{00C0}'..='\u{017F}').contains(&next)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,5 +277,68 @@ mod tests {
     fn leaves_queries_without_apostrophes_alone() {
         assert_eq!(strip_apostrophes("The+Matrix"), "The+Matrix");
         assert_eq!(strip_apostrophes("++!"), "++!");
+    }
+
+    #[test]
+    fn replaces_elision_apostrophes_with_search_separators() {
+        let cases = [
+            (
+                "Les Aventuriers de l'arche perdue",
+                "Les+Aventuriers+de+l+arche+perdue",
+            ),
+            (
+                "Les Aventuriers de l`arche perdue",
+                "Les+Aventuriers+de+l+arche+perdue",
+            ),
+            (
+                "Les Aventuriers de l\u{00B4}arche perdue",
+                "Les+Aventuriers+de+l+arche+perdue",
+            ),
+            (
+                "Les Aventuriers de l\u{2018}arche perdue",
+                "Les+Aventuriers+de+l+arche+perdue",
+            ),
+            (
+                "Les Aventuriers de l\u{2019}arche perdue",
+                "Les+Aventuriers+de+l+arche+perdue",
+            ),
+            (
+                "Harry Potter et le Prisonnier d'Azkaban",
+                "Harry+Potter+et+le+Prisonnier+d+Azkaban",
+            ),
+            ("Moi qui t'aimais", "Moi+qui+t+aimais"),
+            (
+                "Qu'est-ce qu'on a fait au Bon Dieu ?",
+                "Qu+est+ce+qu+on+a+fait+au+Bon+Dieu",
+            ),
+            ("Jusqu'à la garde", "Jusqu+a+la+garde"),
+            ("L'Été meurtrier", "L+Ete+meurtrier"),
+        ];
+
+        for (input, expected) in cases {
+            assert_eq!(clean_scene_title(input), expected, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn strips_precomposed_and_decomposed_accents_equally() {
+        assert_eq!(clean_scene_title("Amélie"), "Amelie");
+        assert_eq!(clean_scene_title("Ame\u{0301}lie"), "Amelie");
+    }
+
+    #[test]
+    fn removes_non_elision_apostrophes_from_search_titles() {
+        let cases = [
+            ("Pan's Labyrinth", "Pans+Labyrinth"),
+            ("Don't Look Up", "Dont+Look+Up"),
+            ("C'mon C'mon", "Cmon+Cmon"),
+            ("Rock'n Roll", "Rockn+Roll"),
+            ("The Matrix", "Matrix"),
+            ("Fast & Furious", "Fast+and+Furious"),
+        ];
+
+        for (input, expected) in cases {
+            assert_eq!(clean_scene_title(input), expected, "input: {input}");
+        }
     }
 }

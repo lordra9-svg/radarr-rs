@@ -4,6 +4,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::services::ServiceError;
+use crate::services::ValidationError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -11,6 +12,8 @@ pub enum ApiError {
     NotFound(String),
     #[error("bad request: {0}")]
     BadRequest(String),
+    #[error("validation failed")]
+    Validation(Vec<ValidationError>),
     #[error("conflict: {0}")]
     Conflict(String),
     #[error("not implemented: {0}")]
@@ -26,6 +29,7 @@ impl From<ServiceError> for ApiError {
         match error {
             ServiceError::NotFound(message) => Self::NotFound(message),
             ServiceError::BadRequest(message) => Self::BadRequest(message),
+            ServiceError::Validation(errors) => Self::Validation(errors),
             ServiceError::Conflict(message) => Self::Conflict(message),
             ServiceError::NotImplemented(message) => Self::NotImplemented(message),
             ServiceError::Unauthorized(message) => Self::Unauthorized(message),
@@ -36,23 +40,28 @@ impl From<ServiceError> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, code) = match &self {
-            Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
-            Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
-            Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
-            Self::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "not_implemented"),
-            Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
+        if let Self::Validation(errors) = self {
+            return (StatusCode::BAD_REQUEST, Json(errors)).into_response();
+        }
+
+        let status = match &self {
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Validation(_) => StatusCode::BAD_REQUEST,
+            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::NotImplemented(_) => StatusCode::NOT_IMPLEMENTED,
+            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
 
         let message = match &self {
             Self::Internal(error) => {
                 tracing::error!(error = ?error, "internal API error");
-                "internal server error".to_string()
+                "Internal Server Error".to_string()
             }
             other => other.to_string(),
         };
 
-        (status, Json(json!({ "error": code, "message": message }))).into_response()
+        (status, Json(json!({ "message": message }))).into_response()
     }
 }

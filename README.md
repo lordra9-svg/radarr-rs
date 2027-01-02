@@ -4,17 +4,30 @@ A movie automation server written in Rust, inspired by Radarr. The project is
 MIT licensed and intentionally starts with a small, testable core: movies, a
 SQLite database, TMDB metadata lookup, and a versioned HTTP API.
 
+The public API targets **Radarr v3 compatibility** under `/api/v3`.
+Implemented so far:
+
+- `GET /api/v3/system/status` (Radarr `SystemResource` shape)
+- `GET /api/v3/movie` (optional `tmdbId` filter) and `POST /api/v3/movie`
+- `GET /api/v3/movie/{id}`, `PUT /api/v3/movie/{id}`, `DELETE /api/v3/movie/{id}`
+- `GET /api/v3/movie/lookup?term=...` and `GET /api/v3/movie/lookup/tmdb?tmdbId=...`
+- `GET /api/v3/indexer`, `POST /api/v3/indexer`, `GET /api/v3/indexer/{id}`,
+  `PUT /api/v3/indexer/{id}`, `DELETE /api/v3/indexer/{id}`
+- `GET /api/v3/indexer/schema` and `POST /api/v3/indexer/test` (Newznab/Torznab templates, validation without persistence)
+- `GET /api/v3/queue` (empty Radarr paging envelope)
+- Radarr v3 style `MovieResource` and `IndexerResource` responses, validation failure arrays, and masked secret fields (secret-like names, including `_`/`-` variants, with any non-empty value)
+
+First-run setup and session auth are radarr-rs extensions under
+`/api/v3/auth`: `status`, `setup`, `login`, `logout`, and `me`. All other
+`/api/v3` routes require either a session cookie or an `X-Api-Key` header.
+On a fresh database, call `POST /api/v3/auth/setup` once to create the first
+user. The API key is generated on first use and logged.
+
 Metadata uses **TMDB** by default through a replaceable provider trait. Supply
 a TMDB v3 API key or v4 read access token with `RADARR_RS_TMDB_API_KEY`.
-Without a key the provider reports `configured: false` and metadata calls
-return `not_implemented`. Set `RADARR_RS_METADATA_PROVIDER=none` to disable
-metadata entirely.
-
-All `/api/v1` routes except `auth/status`, `auth/setup`, `auth/login` and
-`auth/logout` require authentication: either a session cookie from
-`POST /api/v1/auth/login` or an `X-Api-Key` header. On a fresh database, call
-`POST /api/v1/auth/setup` once to create the first user. The API key is
-generated on first use and logged.
+Without a key the provider reports itself as unconfigured and lookup calls
+return `501 Not Implemented`. Set `RADARR_RS_METADATA_PROVIDER=none` to
+disable metadata entirely.
 
 ## Status
 
@@ -22,11 +35,12 @@ Implemented:
 
 - Axum HTTP server with tracing and authentication middleware
 - SQLite storage with migrations
-- Movie CRUD (TMDB id, title, original title, sort title, year, overview, studio, runtime, genres, monitored, minimum availability, quality profile id)
-- System status and health endpoints
-- Empty queue endpoints
-- TMDB metadata provider (search, movie details) behind a provider trait, with an unconfigured fallback
-- Naming helpers: escaped braces, case-insensitive tokens, apostrophe-stripped search fallback, 255-byte truncation
+- Radarr v3-compatible movie CRUD with `MovieResource`, validation arrays, 201/202 status codes and lookup resources
+- Prowlarr-style provider indexer CRUD with `IndexerResource`, schema templates, validation-only test endpoint and masked secrets
+- System status resource compatible with Radarr v3
+- TMDB metadata provider (search, movie details including IMDb id) behind a provider trait, with an unconfigured fallback
+- Naming helpers: escaped braces, case-insensitive tokens, apostrophe-stripped search fallback, scene-search normalization (elision apostrophes, accents, separators), 255-byte truncation
+- Release-title parsing: primary title, release year (including underscore-separated title years), edition markers, and language tags including Spanish `Spa` vs `Spa (Latino)`
 - Video container classification (MKV/M2TS/TS, MP4/M4V/MOV, AVI/WMV)
 - URL path resolution with dot segments, Unicode-normalized path comparison and absolute library path validation
 - Session-cookie and API-key authentication with first-run setup
@@ -34,9 +48,9 @@ Implemented:
 
 Planned:
 
-- Radarr v3-compatible API surface
+- More Radarr v3 resources: `rootfolder`, `qualityprofile`, `tag`, `history`, `command`
 - Alternative metadata providers behind the same trait
-- Indexers and download clients
+- Download clients
 - Import pipeline and file organization
 - Quality and metadata profiles
 - Scheduler and task queue
@@ -70,40 +84,52 @@ Environment:
 ```text
 GET    /health
 
-POST   /api/v1/auth/setup
-POST   /api/v1/auth/login
-POST   /api/v1/auth/logout
-GET    /api/v1/auth/status
-GET    /api/v1/auth/me
+POST   /api/v3/auth/setup
+POST   /api/v3/auth/login
+POST   /api/v3/auth/logout
+GET    /api/v3/auth/status
+GET    /api/v3/auth/me
 
-GET    /api/v1/system/status
-GET    /api/v1/system/health
+GET    /api/v3/system/status
 
-GET    /api/v1/movie
-POST   /api/v1/movie
-GET    /api/v1/movie/{id}
-PUT    /api/v1/movie/{id}
-DELETE /api/v1/movie/{id}
+GET    /api/v3/movie
+POST   /api/v3/movie
+GET    /api/v3/movie/{id}
+PUT    /api/v3/movie/{id}
+DELETE /api/v3/movie/{id}
 
-GET    /api/v1/metadata/status
-GET    /api/v1/metadata/search?q=...
-GET    /api/v1/metadata/movie/{tmdbId}
+GET    /api/v3/movie/lookup?term=...
+GET    /api/v3/movie/lookup/tmdb?tmdbId=...
 
-GET    /api/v1/queue
+GET    /api/v3/indexer
+POST   /api/v3/indexer
+GET    /api/v3/indexer/schema
+POST   /api/v3/indexer/test
+GET    /api/v3/indexer/{id}
+PUT    /api/v3/indexer/{id}
+DELETE /api/v3/indexer/{id}
+
+GET    /api/v3/queue
 ```
 
 Example:
 
 ```bash
-curl -X POST http://localhost:7878/api/v1/auth/setup \
+curl -X POST http://localhost:7878/api/v3/auth/setup \
   -H 'content-type: application/json' \
   -d '{"username":"admin","password":"a-long-password"}'
 
-curl -X POST http://localhost:7878/api/v1/movie \
+curl -X POST http://localhost:7878/api/v3/movie \
   -H 'x-api-key: <key>' \
   -H 'content-type: application/json' \
-  -d '{"tmdbId":603,"title":"The Matrix","year":1999,"runtime":136}'
+  -d '{"tmdbId":603,"title":"The Matrix","year":1999,"runtime":136,"minimumAvailability":"released"}'
 ```
+
+## Database migrations and rollback
+
+Radarr v3 adds migration `0003` (`imdb_id`, `root_folder_path`, and `release_date` on movies, all nullable) and migration `0004` (the `indexer` table). The server binds its listener before connecting to and migrating SQLite, so a port-bind failure cannot leave the database upgraded and unserved. The database backup is still recommended before upgrading.
+
+SQLx records applied migrations in `_sqlx_migrations`. Once `0004` is applied, an older binary that only embeds earlier migrations rejects the database at startup. To restore the earlier binary, stop the server, restore a verified pre-upgrade backup of the SQLite database, and start the earlier binary; preserving writes made after the upgrade requires restoring them separately. Because the snapshot can also restore sessions that were logged out after the backup, invalidate sessions before starting the earlier binary, for example by running `DELETE FROM sessions;` against the restored database. Restarting the updated binary preserves the upgraded database.
 
 ## Static musl build
 
@@ -139,15 +165,17 @@ HTTP (Axum)  ->  services  ->  repository traits  ->  SQLite implementation
 
 ```text
 src/
-  api/             HTTP handlers, routing and request DTOs
+  api/             HTTP handlers, routing, Radarr v3 resources and request DTOs
   bootstrap.rs     composition root (SQLite state)
   config.rs        environment configuration
   db.rs            SQLite pool and migrations
-  error.rs         API error mapping
+  error.rs         API error and validation failure mapping
   media.rs         movie container helpers
   metadata/        provider trait, TMDB provider and unconfigured stub
   models.rs        domain/output models
-  naming.rs        naming pattern and filename helpers
+  languages.rs     Radarr v3 language identifiers
+  naming.rs        naming pattern, filename and scene-search helpers
+  parser.rs        release title, year, edition and language parsing
   paths.rs         path validation and Unicode comparison
   repositories/    repository traits + SQLite implementation
   services/        domain services (no HTTP, no SQL)
