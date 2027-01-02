@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use crate::models::Movie;
 
 pub mod auth;
+pub mod indexers;
 pub mod sqlite;
 
 #[derive(Debug, thiserror::Error)]

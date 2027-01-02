@@ -26,6 +26,33 @@ pub struct Movie {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct IndexerField {
+    pub order: i64,
+    pub name: String,
+    #[serde(default)]
+    pub value: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Indexer {
+    pub id: i64,
+    pub name: String,
+    pub implementation: String,
+    pub config_contract: String,
+    pub enable_rss: bool,
+    pub enable_automatic_search: bool,
+    pub enable_interactive_search: bool,
+    pub priority: i32,
+    pub download_client_id: i64,
+    pub tags: Vec<i64>,
+    pub fields: Vec<IndexerField>,
+    pub added: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemResource {

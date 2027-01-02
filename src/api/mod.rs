@@ -1,5 +1,7 @@
 pub mod auth;
 pub mod dto;
+pub mod indexer_resource;
+pub mod indexers;
 pub mod movie_resource;
 pub mod movies;
 pub mod queue;
@@ -28,6 +30,15 @@ pub fn protected_router() -> Router<AppState> {
         .route(
             "/movie/{id}",
             get(movies::get).put(movies::update).delete(movies::delete),
+        )
+        .route("/indexer", get(indexers::list).post(indexers::create))
+        .route("/indexer/schema", get(indexers::schema))
+        .route("/indexer/test", post(indexers::test))
+        .route(
+            "/indexer/{id}",
+            get(indexers::get)
+                .put(indexers::update)
+                .delete(indexers::delete),
         )
         .route("/queue", get(queue::list))
 }
